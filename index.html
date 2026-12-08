@@ -78,7 +78,7 @@
     <div class="stat-pill">재미있는 한글 놀이 500문제!</div>
     <p class="desc">듣기, 읽기, 쓰기 30문제를 함께 풀어볼까요?<br>할 때마다 새로운 문제가 나와서 정말 재미있어요!</p>
     <button class="btn-main" onclick="startQuiz()">한글 공부 시작하기 🚀</button>
-    <div class="version-tag">Ver 5</div>
+    <div class="version-tag">Ver 7</div>
   </div>
 
   <!-- 문제 화면 -->
@@ -146,8 +146,9 @@ let selectedChoice = null;
 let recognizedText = '';
 let currentCheckpoints = [];
 let hitCheckpoints = new Set();
-let totalDrawnPoints = 0;
-let outsidePoints = 0;
+let totalDrawnLength = 0;
+let outsideLength = 0;
+let lastDrawPos = null;
 let strokeCount = 0;
 let isDrawing = false;
 
@@ -210,8 +211,9 @@ function renderQuestion() {
   selectedChoice = null;
   recognizedText = '';
   hitCheckpoints.clear();
-  totalDrawnPoints = 0;
-  outsidePoints = 0;
+  totalDrawnLength = 0;
+  outsideLength = 0;
+  lastDrawPos = null;
   strokeCount = 0;
 
   document.getElementById('q-counter').innerText = `${currentIdx + 1} / 30`;
@@ -437,7 +439,7 @@ const ctx = canvas.getContext('2d');
 
 function buildCheckpoints(strokes, boxes, stepPx) {
   const pts = [];
-  strokes.forEach(stroke => {
+  strokes.forEach((stroke, sIdx) => {
     const midPt = stroke[Math.floor(stroke.length / 2)];
     let charIdx = 0;
     boxes.forEach(([bx, by, bw, bh], bIdx) => {
@@ -455,7 +457,8 @@ function buildCheckpoints(strokes, boxes, stepPx) {
         pts.push({
           x: x1 + ((x2 - x1) * s) / steps,
           y: y1 + ((y2 - y1) * s) / steps,
-          charIdx: charIdx
+          charIdx: charIdx,
+          strokeIdx: sIdx
         });
       }
     }
@@ -466,8 +469,9 @@ function buildCheckpoints(strokes, boxes, stepPx) {
 function initCanvas(q) {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   hitCheckpoints.clear();
-  totalDrawnPoints = 0;
-  outsidePoints = 0;
+  totalDrawnLength = 0;
+  outsideLength = 0;
+  lastDrawPos = null;
   strokeCount = 0;
   const len = q.char.length;
   const stepPx = len >= 3 ? 10 : 12;
@@ -511,12 +515,23 @@ function getPos(e) {
   return { x: (clientX - rect.left) * scaleX, y: (clientY - rect.top) * scaleY };
 }
 
+function distToSegment(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+  let t = ((px - x1) * dx + (py - y1) * dy) / lenSq;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
 function handleDrawStart(e) {
   e.preventDefault();
   isDrawing = true;
   strokeCount++;
   const len = quizList[currentIdx].char.length;
   const pos = getPos(e);
+  lastDrawPos = pos;
   ctx.strokeStyle = '#10b981';
   ctx.lineWidth = len === 1 ? 14 : (len === 2 ? 11 : (len === 3 ? 8 : 6));
   ctx.lineCap = 'round';
@@ -524,7 +539,7 @@ function handleDrawStart(e) {
   ctx.setLineDash([]);
   ctx.beginPath();
   ctx.moveTo(pos.x, pos.y);
-  checkHit(pos.x, pos.y);
+  checkSegmentHit(pos, pos);
 }
 
 function handleDrawMove(e) {
@@ -533,33 +548,42 @@ function handleDrawMove(e) {
   const pos = getPos(e);
   ctx.lineTo(pos.x, pos.y);
   ctx.stroke();
-  checkHit(pos.x, pos.y);
+  if (lastDrawPos) {
+    checkSegmentHit(lastDrawPos, pos);
+  }
+  lastDrawPos = pos;
 }
 
 function handleDrawEnd() {
   isDrawing = false;
+  lastDrawPos = null;
 }
 
-function checkHit(x, y) {
+function checkSegmentHit(p1, p2) {
   const len = quizList[currentIdx].char.length;
-  const hitRadius = len === 1 ? 21 : (len === 2 ? 16 : (len === 3 ? 13 : 11));
-  const safeZoneRadius = hitRadius + 8;
+  const hitRadius = len === 1 ? 20 : (len === 2 ? 15 : (len === 3 ? 12 : 10));
+  const safeZoneRadius = hitRadius + 7;
 
-  totalDrawnPoints++;
-  let isNearAnyPoint = false;
+  const segLen = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+  const midX = (p1.x + p2.x) / 2;
+  const midY = (p1.y + p2.y) / 2;
 
+  let isMidNear = false;
   currentCheckpoints.forEach((cp, idx) => {
-    const dist = Math.hypot(x - cp.x, y - cp.y);
-    if (dist <= hitRadius) {
+    const d = distToSegment(cp.x, cp.y, p1.x, p1.y, p2.x, p2.y);
+    if (d <= hitRadius) {
       hitCheckpoints.add(idx);
     }
-    if (dist <= safeZoneRadius) {
-      isNearAnyPoint = true;
+    if (Math.hypot(midX - cp.x, midY - cp.y) <= safeZoneRadius) {
+      isMidNear = true;
     }
   });
 
-  if (!isNearAnyPoint) {
-    outsidePoints++;
+  if (segLen > 0) {
+    totalDrawnLength += segLen;
+    if (!isMidNear) {
+      outsideLength += segLen;
+    }
   }
 }
 
@@ -591,49 +615,72 @@ function checkAnswer() {
     const sim = getSimilarity(recognizedText, cleanTarget);
     isCorrect = recognizedText.includes(cleanTarget) || cleanTarget.includes(recognizedText) || sim >= 0.7;
   } else if (q.type === 'write') {
-    if (totalDrawnPoints < 5) {
+    if (totalDrawnLength < 25) {
       alert('먼저 손가락으로 점선을 따라 글자를 써주세요! ✏️');
       return;
     }
-    const outsideRatio = outsidePoints / totalDrawnPoints;
+    const outsideRatio = outsideLength / totalDrawnLength;
     const expectedStrokes = q.strokes.length;
 
     const charTotal = {};
     const charHit = {};
+    const strokeTotal = {};
+    const strokeHit = {};
+    const strokeCharMap = {};
+
     currentCheckpoints.forEach((cp, idx) => {
       charTotal[cp.charIdx] = (charTotal[cp.charIdx] || 0) + 1;
+      strokeTotal[cp.strokeIdx] = (strokeTotal[cp.strokeIdx] || 0) + 1;
+      strokeCharMap[cp.strokeIdx] = cp.charIdx;
       if (hitCheckpoints.has(idx)) {
         charHit[cp.charIdx] = (charHit[cp.charIdx] || 0) + 1;
+        strokeHit[cp.strokeIdx] = (strokeHit[cp.strokeIdx] || 0) + 1;
       }
     });
 
+    // 1) 개별 획 필수 커버리지 (한 획이라도 72% 미만이면 오답)
+    let missedStrokeCharIdx = -1;
+    for (const sIdx of Object.keys(strokeTotal)) {
+      const sRatio = (strokeHit[sIdx] || 0) / strokeTotal[sIdx];
+      if (sRatio < 0.72) {
+        missedStrokeCharIdx = strokeCharMap[sIdx];
+        break;
+      }
+    }
+
+    // 2) 글자별 전체 커버리지 (84% 이상 빡빡하게 검증)
     let failedCharIdx = -1;
     for (const cIdx of Object.keys(charTotal)) {
       const ratio = (charHit[cIdx] || 0) / charTotal[cIdx];
-      if (ratio < 0.75) {
+      if (ratio < 0.84) {
         failedCharIdx = Number(cIdx);
         break;
       }
     }
 
-    const minStrokes = Math.max(1, Math.floor(expectedStrokes * 0.60));
-    const maxStrokes = Math.ceil(expectedStrokes * 1.7) + 2;
+    // 3) 획수 엄격 검증 (표준 획수 대비 -1 ~ +2획 이내만 허용)
+    const minStrokes = Math.max(1, expectedStrokes - 1);
+    const maxStrokes = expectedStrokes + 2;
 
+    const isAllStrokesDrawn = (missedStrokeCharIdx === -1);
     const isAllCharsAccurate = (failedCharIdx === -1);
-    const isClean = (outsideRatio <= 0.35);
+    const isClean = (outsideRatio <= 0.18);
     const isStrokeValid = (strokeCount >= minStrokes && strokeCount <= maxStrokes);
 
-    isCorrect = (isAllCharsAccurate && isClean && isStrokeValid);
+    isCorrect = (isAllStrokesDrawn && isAllCharsAccurate && isClean && isStrokeValid);
 
     if (!isCorrect) {
       let customReason = q.reason;
       if (!isClean) {
-        customReason = '점선 바깥으로 벗어난 선이 있어요! 모음 모양(ㅗ, ㅜ, ㅏ, ㅓ)을 잘 보고 점선 위를 따라 써볼까요?';
+        customReason = '점선 바깥으로 벗어난 선이 너무 많아요! 점선 위를 따라 정확하게 다시 써볼까요?';
+      } else if (!isAllStrokesDrawn) {
+        const wrongChar = q.char[missedStrokeCharIdx] || '';
+        customReason = `"${wrongChar}" 글자에서 덜 그려진 획이 있어요! 점선 시작부터 끝까지 꼼꼼히 써주세요.`;
       } else if (!isAllCharsAccurate) {
         const wrongChar = q.char[failedCharIdx] || '';
-        customReason = `"${wrongChar}" 글자 모양이 조금 달라요! 점선 끝까지 정확하게 따라 써주세요.`;
+        customReason = `"${wrongChar}" 글자 모양이 정확하지 않아요! 점선을 따라 반듯하게 다시 써볼까요?`;
       } else if (!isStrokeValid) {
-        customReason = '획수가 맞지 않아요! 점선을 하나씩 끊어서 차례대로 써볼까요?';
+        customReason = `획수가 맞지 않아요! (${expectedStrokes}번에 나누어 점선대로 써보세요)`;
       }
       showFeedback(false, customReason);
       return;
