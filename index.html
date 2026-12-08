@@ -66,6 +66,22 @@
   .fb-title { font-size: 22px; font-weight: 800; margin-bottom: 10px; }
   .fb-reason { font-size: 15px; color: var(--sub); line-height: 1.5; margin-bottom: 26px; word-break: keep-all; }
   .version-tag { position: absolute; right: 18px; top: 14px; font-size: 12px; font-weight: 700; color: #9ca3af; letter-spacing: 0.5px; pointer-events: none; }
+  .report-card { background: var(--bg); border-radius: 18px; padding: 16px; margin-bottom: 18px; text-align: left; border: 1px solid var(--border); }
+  .report-title { font-size: 15px; font-weight: 800; color: var(--text); margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
+  .report-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+  .report-item { background: #fff; border-radius: 12px; padding: 10px 6px; text-align: center; border: 1px solid var(--border); }
+  .report-item .lbl { font-size: 12px; color: var(--sub); font-weight: 700; margin-bottom: 4px; }
+  .report-item .val { font-size: 16px; font-weight: 800; color: var(--primary-dark); }
+  .report-comment { font-size: 13.5px; color: var(--text); line-height: 1.5; background: #ecfdf5; padding: 10px 12px; border-radius: 12px; word-break: keep-all; }
+  .detail-box { background: #fff; border-radius: 12px; padding: 10px 12px; border: 1px solid var(--border); margin-bottom: 10px; }
+  .detail-row { display: flex; justify-content: space-between; font-size: 13px; padding: 4px 0; border-bottom: 1px dashed #f1f5f9; }
+  .detail-row:last-child { border-bottom: none; }
+  .detail-row .k { color: var(--sub); font-weight: 700; }
+  .detail-row .v { color: var(--text); font-weight: 800; }
+  .wrong-list { max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .wrong-chip { background: #fff; border: 1px solid #fecaca; border-radius: 10px; padding: 8px 10px; font-size: 12.5px; color: var(--text); line-height: 1.4; }
+  .wrong-chip strong { color: var(--danger); }
+  .btn-locked { opacity: 0.65; cursor: not-allowed !important; transform: none !important; }
 </style>
 </head>
 <body>
@@ -77,8 +93,8 @@
     <h1>스마트 한글 공부</h1>
     <div class="stat-pill">재미있는 한글 놀이 500문제!</div>
     <p class="desc">듣기, 읽기, 쓰기 30문제를 함께 풀어볼까요?<br>할 때마다 새로운 문제가 나와서 정말 재미있어요!</p>
-    <button class="btn-main" onclick="startQuiz()">한글 공부 시작하기 🚀</button>
-    <div class="version-tag">Ver 8</div>
+    <button class="btn-main" onclick="startQuiz(event)">한글 공부 시작하기 🚀</button>
+    <div class="version-tag">Ver 11</div>
   </div>
 
   <!-- 문제 화면 -->
@@ -101,7 +117,7 @@
     <!-- 읽기 영역 -->
     <div id="area-read" class="hidden">
       <div id="read-word" class="target-word"></div>
-      <button id="btn-mic" class="btn-icon" onclick="startSTT()">🎤</button>
+      <button id="btn-mic" class="btn-icon" onclick="startSTT(event)">🎤</button>
       <div id="stt-status" class="stt-result">동그란 마이크 버튼을 누르고 큰 소리로 읽어주세요!</div>
     </div>
 
@@ -110,10 +126,10 @@
       <div class="canvas-wrap">
         <canvas id="write-canvas" width="340" height="220"></canvas>
       </div>
-      <button class="btn-sub" onclick="clearCanvas()">지우개로 지우고 다시 쓰기 🧽</button>
+      <button class="btn-sub" onclick="clearCanvas(event)">지우개로 지우고 다시 쓰기 🧽</button>
     </div>
 
-    <button id="btn-submit" class="btn-main" onclick="checkAnswer()">다 했어요! 정답 확인 ✨</button>
+    <button id="btn-submit" class="btn-main" onclick="checkAnswer(event)">다 했어요! 정답 확인 ✨</button>
   </div>
 
   <!-- 피드백 화면 -->
@@ -121,15 +137,45 @@
     <div id="fb-icon" class="fb-circle"></div>
     <div id="fb-title" class="fb-title"></div>
     <div id="fb-reason" class="fb-reason"></div>
-    <button class="btn-main" onclick="nextQuestion()">다음 문제로 가기 👉</button>
+    <button class="btn-main" onclick="nextQuestion(event)">다음 문제로 가기 👉</button>
   </div>
 
   <!-- 결과 화면 -->
   <div id="screen-end" class="hidden">
-    <div style="font-size: 56px; margin-bottom: 12px;">🏆</div>
-    <h1>우와! 정말 대단해요!</h1>
-    <p id="final-score" class="desc" style="font-size: 19px; font-weight: 700; color: var(--primary-dark);"></p>
-    <button class="btn-main" onclick="startQuiz()">새로운 30문제 또 하기 🎉</button>
+    <div style="font-size: 48px; margin-bottom: 8px;">🏆</div>
+    <h1>한글 공부 평가서</h1>
+    <p id="final-score" class="desc" style="font-size: 18px; font-weight: 700; color: var(--primary-dark); margin-bottom: 14px;"></p>
+    <div class="report-card">
+      <div class="report-title">
+        <span>📋 부모용 정밀 분석 평가서</span>
+        <span id="report-grade" class="badge">참 잘했어요!</span>
+      </div>
+      <div class="report-grid">
+        <div class="report-item">
+          <div class="lbl">듣기 (10)</div>
+          <div id="stat-listen" class="val">0 / 10</div>
+        </div>
+        <div class="report-item">
+          <div class="lbl">읽기 (10)</div>
+          <div id="stat-read" class="val">0 / 10</div>
+        </div>
+        <div class="report-item">
+          <div class="lbl">쓰기 (10)</div>
+          <div id="stat-write" class="val">0 / 10</div>
+        </div>
+      </div>
+      <div class="detail-box">
+        <div class="detail-row"><span class="k">음성 인식(STT) 상태</span><span id="diag-stt" class="v">정상</span></div>
+        <div class="detail-row"><span class="k">쓰기 평균 정확도 / 이탈률</span><span id="diag-write" class="v">-</span></div>
+        <div class="detail-row"><span class="k">주요 취약 포인트</span><span id="diag-weak" class="v">-</span></div>
+      </div>
+      <div id="wrong-review-wrap" class="detail-box hidden">
+        <div style="font-size: 13px; font-weight: 800; color: var(--danger); margin-bottom: 4px;">🔍 오답 노트 (다시 살펴볼 문제)</div>
+        <div id="wrong-review-list" class="wrong-list"></div>
+      </div>
+      <div id="report-comment" class="report-comment"></div>
+    </div>
+    <button class="btn-main" onclick="startQuiz(event)">새로운 30문제 또 하기 🎉</button>
   </div>
 </div>
 
@@ -142,6 +188,9 @@ const WRITE_POOL = [{"char": "ㄱ", "boxes": [[80, 20, 180, 180]], "strokes": [[
 let quizList = [];
 let currentIdx = 0;
 let score = 0;
+let areaStats = { listen: 0, read: 0, write: 0 };
+let writeMetrics = [];
+let wrongRecords = [];
 let selectedChoice = null;
 let recognizedText = '';
 let currentCheckpoints = [];
@@ -232,12 +281,49 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
-function startQuiz() {
+// 전역 버튼 연타 및 잘못된 중복 실행 방지 가드
+let isTransitionLocked = false;
+const lastBtnClickMap = new WeakMap();
+
+function isDuplicateTap(el, cooldownMs = 450) {
+  if (!el) return false;
+  const now = Date.now();
+  const prev = lastBtnClickMap.get(el) || 0;
+  if (now - prev < cooldownMs) return true;
+  lastBtnClickMap.set(el, now);
+  return false;
+}
+
+function lockScreenButtons(durationMs = 450) {
+  isTransitionLocked = true;
+  const btns = document.querySelectorAll('button');
+  btns.forEach(b => {
+    b.disabled = true;
+    b.classList.add('btn-locked');
+  });
+  setTimeout(() => {
+    isTransitionLocked = false;
+    btns.forEach(b => {
+      b.disabled = false;
+      b.classList.remove('btn-locked');
+    });
+  }, durationMs);
+}
+
+function startQuiz(ev) {
+  if (isTransitionLocked) return;
+  const triggerBtn = ev && ev.currentTarget ? ev.currentTarget : null;
+  if (isDuplicateTap(triggerBtn, 600)) return;
+  lockScreenButtons(500);
   ensureAudio();
   requestKeepScreenOn();
   quizList = generateQuiz();
   currentIdx = 0;
   score = 0;
+  areaStats = { listen: 0, read: 0, write: 0 };
+  writeMetrics = [];
+  wrongRecords = [];
+  sttErrorCount = 0;
   document.getElementById('screen-start').classList.add('hidden');
   document.getElementById('screen-end').classList.add('hidden');
   document.getElementById('screen-quiz').classList.remove('hidden');
@@ -273,6 +359,8 @@ function renderQuestion() {
       btn.className = 'choice-btn';
       btn.innerHTML = `<span class="num">${idx + 1}</span> ${c}`;
       btn.onclick = () => {
+        if (isTransitionLocked) return;
+        if (isDuplicateTap(btn, 220)) return;
         document.querySelectorAll('.choice-btn').forEach(b => b.classList.remove('selected'));
         btn.classList.add('selected');
         selectedChoice = idx;
@@ -345,8 +433,11 @@ function playWrongSound() {
   playTone([392.00, 311.13], [0.15, 0.26], 'sine', 0.18);
 }
 
-// 1. 듣기 (TTS) - 최고 품질 한국어 보이스 자동 선택 및 자연스러운 사람 억양 재생
+// 1. 듣기 (TTS) - 중복 클릭/연타 디바운스 + 세대 토큰으로 겹침 소리 완전 차단
 let selectedKoVoice = null;
+let ttsUtterSeq = 0;
+let lastTtsClickTime = 0;
+let ttsWatchdogTimer = null;
 
 function loadBestKoreanVoice() {
   if (!window.speechSynthesis) return;
@@ -356,7 +447,6 @@ function loadBestKoreanVoice() {
   const koVoices = voices.filter(v => v.lang && (v.lang.includes('ko') || v.lang.includes('KR')));
   if (!koVoices.length) return;
 
-  // 자연스러운 신경망/온라인 음성 우선순위 정렬 (Microsoft Natural > Google > Samsung > 기타 ko-KR)
   const priorityKeywords = ['Natural', 'Online', 'SunHi', 'InJoon', 'Google', 'Samsung', 'Yuna', 'Sora'];
   koVoices.sort((a, b) => {
     const scoreA = priorityKeywords.findIndex(k => a.name.includes(k));
@@ -375,23 +465,40 @@ if (window.speechSynthesis) {
 }
 
 function stopTTS() {
+  ttsUtterSeq++;
+  if (ttsWatchdogTimer) {
+    clearTimeout(ttsWatchdogTimer);
+    ttsWatchdogTimer = null;
+  }
+  const spkBtn = document.getElementById('btn-speaker');
+  if (spkBtn) spkBtn.classList.remove('recording');
   if (window.speechSynthesis) {
-    window.speechSynthesis.cancel();
+    try { window.speechSynthesis.cancel(); } catch (e) {}
   }
 }
 
 function playTTS() {
+  if (isTransitionLocked) return;
+  const spkTrigger = document.getElementById('btn-speaker');
+  if (isDuplicateTap(spkTrigger, 450)) return;
+  const now = Date.now();
+  if (now - lastTtsClickTime < 450) return;
+  lastTtsClickTime = now;
+
   const q = quizList[currentIdx];
-  if (!window.speechSynthesis) return;
+  if (!q || !window.speechSynthesis) return;
+
   stopTTS();
   if (!selectedKoVoice) loadBestKoreanVoice();
 
+  const currentSeq = ttsUtterSeq;
   const spkBtn = document.getElementById('btn-speaker');
   const statusEl = document.getElementById('tts-status');
 
-  // 기계음/억양 파괴를 막기 위해 단어 통째로 자연스럽게 발음 (쌍자음/모음 충돌 단어만 미세 쉼표 호흡)
-  const naturalText = q.tts;
-  const utter = new SpeechSynthesisUtterance(naturalText);
+  spkBtn.classList.add('recording');
+  statusEl.innerText = '소리가 나오고 있어요! 귀 기울여 들어보세요 👂';
+
+  const utter = new SpeechSynthesisUtterance(q.tts);
   utter.lang = 'ko-KR';
   if (selectedKoVoice) {
     utter.voice = selectedKoVoice;
@@ -400,60 +507,151 @@ function playTTS() {
   utter.pitch = 1.02;
 
   utter.onstart = () => {
+    if (currentSeq !== ttsUtterSeq) return;
     spkBtn.classList.add('recording');
     statusEl.innerText = '소리가 나오고 있어요! 귀 기울여 들어보세요 👂';
   };
 
   utter.onend = () => {
+    if (currentSeq !== ttsUtterSeq) return;
+    if (ttsWatchdogTimer) clearTimeout(ttsWatchdogTimer);
     spkBtn.classList.remove('recording');
     statusEl.innerText = '한 번 더 듣고 싶으면 스피커를 다시 눌러주세요!';
   };
 
-  utter.onerror = () => {
+  utter.onerror = (ev) => {
+    if (currentSeq !== ttsUtterSeq) return;
+    if (ttsWatchdogTimer) clearTimeout(ttsWatchdogTimer);
     spkBtn.classList.remove('recording');
-    statusEl.innerText = '스피커 버튼을 다시 한 번 눌러주세요!';
+    if (ev && ev.error !== 'interrupted' && ev.error !== 'canceled') {
+      statusEl.innerText = '스피커 버튼을 한 번 더 눌러주세요!';
+    }
   };
 
-  window.speechSynthesis.speak(utter);
+  // 일부 브라우저에서 onend 누락 시 3.5초 후 버튼 상태 자동 복구
+  ttsWatchdogTimer = setTimeout(() => {
+    if (currentSeq === ttsUtterSeq) {
+      spkBtn.classList.remove('recording');
+      statusEl.innerText = '한 번 더 듣고 싶으면 스피커를 다시 눌러주세요!';
+    }
+  }, 3500);
+
+  // cancel() 직후 엔진 큐 안정화를 위해 짧은 텀 후 발화
+  setTimeout(() => {
+    if (currentSeq !== ttsUtterSeq) return;
+    try {
+      window.speechSynthesis.speak(utter);
+    } catch (e) {
+      spkBtn.classList.remove('recording');
+    }
+  }, 60);
 }
 
-// 2. 읽기 (STT) + 편집거리 유사도 판정
-function startSTT() {
-  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SpeechRecognition) {
-    alert('현재 브라우저에서는 음성 인식을 지원하지 않습니다. 크롬 또는 삼성 인터넷을 사용해주세요.');
-    return;
-  }
-  const recognition = new SpeechRecognition();
-  recognition.lang = 'ko-KR';
-  recognition.interimResults = false;
-  recognition.maxAlternatives = 3;
+// 2. 읽기 (STT) - 중복 실행 방지 + interim/final 결과 안정화 + 진단 로그 수집
+let activeRecognition = null;
+let isMicBusy = false;
+let sttErrorCount = 0;
 
+function stopSTT() {
+  isMicBusy = false;
+  if (activeRecognition) {
+    try { activeRecognition.abort(); } catch (e) {}
+    activeRecognition = null;
+  }
+  const micBtn = document.getElementById('btn-mic');
+  if (micBtn) micBtn.classList.remove('recording');
+}
+
+function startSTT(ev) {
+  if (isTransitionLocked) return;
+  const micTrigger = ev && ev.currentTarget ? ev.currentTarget : document.getElementById('btn-mic');
+  if (isDuplicateTap(micTrigger, 500)) return;
+  stopTTS();
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   const micBtn = document.getElementById('btn-mic');
   const statusEl = document.getElementById('stt-status');
 
+  if (!SpeechRecognition) {
+    sttErrorCount++;
+    statusEl.innerText = '이 브라우저는 음성 인식을 지원하지 않아요. 크롬이나 삼성 인터넷을 사용해 주세요.';
+    return;
+  }
+
+  // 이미 녹음 중이면 중복 호출 차단
+  if (isMicBusy && activeRecognition) {
+    try { activeRecognition.stop(); } catch (e) {}
+    return;
+  }
+
+  stopSTT();
+  const recognition = new SpeechRecognition();
+  activeRecognition = recognition;
+  recognition.lang = 'ko-KR';
+  recognition.interimResults = true;
+  recognition.continuous = false;
+  recognition.maxAlternatives = 3;
+
+  let gotFinalResult = false;
+  let bestTranscript = '';
+
   recognition.onstart = () => {
+    isMicBusy = true;
+    gotFinalResult = false;
+    bestTranscript = '';
     micBtn.classList.add('recording');
     statusEl.innerText = '잘 듣고 있어요! 지금 읽어주세요 🗣️';
   };
 
   recognition.onresult = (event) => {
-    const transcript = event.results[0][0].transcript.replace(/[\s.,?!]/g, '');
-    recognizedText = transcript;
-    statusEl.innerText = `우와! "${event.results[0][0].transcript}" 라고 읽었네요!`;
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const res = event.results[i];
+      const raw = res[0].transcript.trim();
+      const clean = raw.replace(/[\s.,?!]/g, '');
+      if (clean) {
+        bestTranscript = clean;
+        recognizedText = clean;
+        if (res.isFinal) {
+          gotFinalResult = true;
+          statusEl.innerText = `우와! "${raw}" 라고 읽었네요!`;
+        } else {
+          statusEl.innerText = `듣는 중... "${raw}"`;
+        }
+      }
+    }
   };
 
-  recognition.onerror = () => {
-    statusEl.innerText = '소리가 작아서 못 들었어요. 마이크를 누르고 다시 말해볼까요?';
+  recognition.onerror = (ev) => {
+    sttErrorCount++;
+    const errCode = ev && ev.error ? ev.error : 'unknown';
+    if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
+      statusEl.innerText = '마이크 권한이 꺼져 있어요! 브라우저 주소창에서 마이크를 허용해 주세요.';
+    } else if (errCode === 'no-speech' || errCode === 'audio-capture') {
+      statusEl.innerText = '소리가 잘 안 들렸어요. 마이크를 한 번 누르고 가까이서 다시 읽어주세요!';
+    } else {
+      statusEl.innerText = '음성 인식 중 문제가 생겼어요. 마이크를 다시 눌러주세요!';
+    }
   };
 
   recognition.onend = () => {
-    playMicEndSound();
+    isMicBusy = false;
+    activeRecognition = null;
     micBtn.classList.remove('recording');
+    playMicEndSound();
+    if (!gotFinalResult && bestTranscript) {
+      recognizedText = bestTranscript;
+      statusEl.innerText = `우와! "${bestTranscript}" 라고 읽었네요!`;
+    }
   };
 
-  playMicStartSound();
-  recognition.start();
+  try {
+    playMicStartSound();
+    recognition.start();
+  } catch (e) {
+    isMicBusy = false;
+    sttErrorCount++;
+    micBtn.classList.remove('recording');
+    statusEl.innerText = '마이크를 다시 한 번 눌러주세요!';
+  }
 }
 
 function getSimilarity(s1, s2) {
@@ -540,7 +738,10 @@ function initCanvas(q) {
   ctx.restore();
 }
 
-function clearCanvas() {
+function clearCanvas(ev) {
+  if (isTransitionLocked) return;
+  const clrBtn = ev && ev.currentTarget ? ev.currentTarget : null;
+  if (isDuplicateTap(clrBtn, 350)) return;
   initCanvas(quizList[currentIdx]);
 }
 
@@ -633,7 +834,13 @@ canvas.addEventListener('touchmove', handleDrawMove, { passive: false });
 window.addEventListener('touchend', handleDrawEnd);
 
 // 정답 검증
-function checkAnswer() {
+function checkAnswer(ev) {
+  if (isTransitionLocked) return;
+  const fbVisible = !document.getElementById('screen-feedback').classList.contains('hidden');
+  if (fbVisible) return;
+  const subBtn = ev && ev.currentTarget ? ev.currentTarget : document.getElementById('btn-submit');
+  if (isDuplicateTap(subBtn, 600)) return;
+  lockScreenButtons(450);
   stopTTS();
   const q = quizList[currentIdx];
   let isCorrect = false;
@@ -705,6 +912,10 @@ function checkAnswer() {
     const isClean = (outsideRatio <= 0.18);
     const isStrokeValid = (strokeCount >= minStrokes && strokeCount <= maxStrokes);
 
+    const avgCoverage = currentCheckpoints.length ? Math.round((hitCheckpoints.size / currentCheckpoints.length) * 100) : 0;
+    const outsidePct = totalDrawnLength > 0 ? Math.round(outsideRatio * 100) : 0;
+    writeMetrics.push({ coverage: avgCoverage, outside: outsidePct });
+
     isCorrect = (isAllStrokesDrawn && isAllCharsAccurate && isClean && isStrokeValid);
 
     if (!isCorrect) {
@@ -737,6 +948,10 @@ function showFeedback(isCorrect, reason) {
   fb.classList.remove('hidden');
   if (isCorrect) {
     score++;
+    const curQ = quizList[currentIdx];
+    if (curQ && areaStats[curQ.type] !== undefined) {
+      areaStats[curQ.type]++;
+    }
     playCorrectSound();
     icon.className = 'fb-circle fb-ok';
     icon.innerText = 'O';
@@ -744,6 +959,11 @@ function showFeedback(isCorrect, reason) {
     title.innerText = praises[Math.floor(Math.random() * praises.length)];
     reasonEl.innerText = '정말 대단해요! 다음 문제도 신나게 풀어볼까요?';
   } else {
+    const curQ = quizList[currentIdx];
+    if (curQ) {
+      const qLabel = curQ.type === 'listen' ? `듣기(${curQ.tts})` : (curQ.type === 'read' ? `읽기(${curQ.target})` : `쓰기(${curQ.char})`);
+      wrongRecords.push({ label: qLabel, reason: reason });
+    }
     playWrongSound();
     icon.className = 'fb-circle fb-no';
     icon.innerText = 'X';
@@ -752,15 +972,86 @@ function showFeedback(isCorrect, reason) {
   }
 }
 
-function nextQuestion() {
+function nextQuestion(ev) {
+  if (isTransitionLocked) return;
+  const nextBtn = ev && ev.currentTarget ? ev.currentTarget : null;
+  if (isDuplicateTap(nextBtn, 600)) return;
+  lockScreenButtons(450);
   stopTTS();
+  stopSTT();
   document.getElementById('screen-feedback').classList.add('hidden');
   currentIdx++;
   if (currentIdx >= 30) {
     releaseKeepScreenOn();
     document.getElementById('screen-quiz').classList.add('hidden');
     document.getElementById('screen-end').classList.remove('hidden');
-    document.getElementById('final-score').innerText = `30문제 중에서 ${score}문제나 맞혔어요! 정말 최고예요! 🎈`;
+    document.getElementById('final-score').innerText = `총 30문제 중 ${score}문제 정답! 🎈`;
+    document.getElementById('stat-listen').innerText = `${areaStats.listen} / 10`;
+    document.getElementById('stat-read').innerText = `${areaStats.read} / 10`;
+    document.getElementById('stat-write').innerText = `${areaStats.write} / 10`;
+
+    const gradeEl = document.getElementById('report-grade');
+    if (score >= 27) gradeEl.innerText = '한글 박사님! 🌟';
+    else if (score >= 20) gradeEl.innerText = '참 잘했어요! 👏';
+    else gradeEl.innerText = '꾸준히 연습해요! 💪';
+
+    const areas = [
+      { name: '듣기', val: areaStats.listen },
+      { name: '읽기', val: areaStats.read },
+      { name: '쓰기', val: areaStats.write }
+    ];
+    areas.sort((a, b) => a.val - b.val);
+    const weakest = areas[0];
+    const strongest = areas[2];
+
+    let comment = '';
+    if (score === 30) {
+      comment = '듣기, 읽기, 쓰기 모두 완벽해요! 오늘 배운 낱말을 소리 내어 한 번 더 읽어보면 더 튼튼해져요.';
+    } else if (weakest.val === strongest.val) {
+      comment = '모든 영역을 고르게 잘 풀었어요! 틀렸던 문제의 점선 획순과 발음을 한 번씩만 다시 살펴보세요.';
+    } else {
+      comment = `"${strongest.name}" 실력이 아주 좋아요! 다음에는 "${weakest.name}" 문제를 조금 더 천천히 집중해서 연습해 보세요.`;
+    }
+    document.getElementById('report-comment').innerText = comment;
+
+    // 부모용 정밀 분석 지표 업데이트
+    const sttDiagEl = document.getElementById('diag-stt');
+    if (sttErrorCount === 0) {
+      sttDiagEl.innerText = '이상 없음 (0건)';
+    } else {
+      sttDiagEl.innerText = `인식 재시도/오류 ${sttErrorCount}건`;
+    }
+
+    const writeDiagEl = document.getElementById('diag-write');
+    if (writeMetrics.length > 0) {
+      const avgCov = Math.round(writeMetrics.reduce((acc, m) => acc + m.coverage, 0) / writeMetrics.length);
+      const avgOut = Math.round(writeMetrics.reduce((acc, m) => acc + m.outside, 0) / writeMetrics.length);
+      writeDiagEl.innerText = `점선 일치 ${avgCov}% / 이탈 ${avgOut}%`;
+    } else {
+      writeDiagEl.innerText = '쓰기 문항 없음';
+    }
+
+    const weakDiagEl = document.getElementById('diag-weak');
+    if (score === 30) {
+      weakDiagEl.innerText = '전 영역 우수';
+    } else {
+      weakDiagEl.innerText = `${weakest.name} 영역 (${weakest.val}/10)`;
+    }
+
+    const wrongWrap = document.getElementById('wrong-review-wrap');
+    const wrongList = document.getElementById('wrong-review-list');
+    wrongList.innerHTML = '';
+    if (wrongRecords.length > 0) {
+      wrongWrap.classList.remove('hidden');
+      wrongRecords.forEach(item => {
+        const div = document.createElement('div');
+        div.className = 'wrong-chip';
+        div.innerHTML = `<strong>${item.label}</strong> — ${item.reason}`;
+        wrongList.appendChild(div);
+      });
+    } else {
+      wrongWrap.classList.add('hidden');
+    }
   } else {
     renderQuestion();
   }
