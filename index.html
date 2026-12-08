@@ -187,6 +187,7 @@ function generateQuiz() {
 }
 
 function startQuiz() {
+  ensureAudio();
   quizList = generateQuiz();
   currentIdx = 0;
   score = 0;
@@ -237,6 +238,60 @@ function renderQuestion() {
     document.getElementById('area-write').classList.remove('hidden');
     initCanvas(q);
   }
+}
+
+
+// 0. Web Audio API 합성 효과음 엔진 (PC/모바일 공통, 외부 MP3 불필요)
+let audioCtx = null;
+function ensureAudio() {
+  if (!audioCtx) {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (AudioContext) audioCtx = new AudioContext();
+  }
+  if (audioCtx && audioCtx.state === 'suspended') {
+    audioCtx.resume();
+  }
+}
+
+function playTone(freqs, durations, type = 'sine', volume = 0.18) {
+  try {
+    ensureAudio();
+    if (!audioCtx) return;
+    let startTime = audioCtx.currentTime;
+    freqs.forEach((freq, i) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, startTime);
+      gain.gain.setValueAtTime(volume, startTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, startTime + durations[i]);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(startTime);
+      osc.stop(startTime + durations[i]);
+      startTime += durations[i] * 0.85;
+    });
+  } catch (e) {}
+}
+
+function playMicStartSound() {
+  // 경쾌한 '띠-링~' (C5 -> G5)
+  playTone([523.25, 783.99], [0.11, 0.22], 'sine', 0.22);
+}
+
+function playMicEndSound() {
+  // 부드러운 '띠-용~' (G5 -> E5)
+  playTone([783.99, 659.25], [0.10, 0.18], 'sine', 0.16);
+}
+
+function playCorrectSound() {
+  // 딩-동-댕! (C5 -> E5 -> G5 -> C6)
+  playTone([523.25, 659.25, 783.99, 1046.50], [0.10, 0.10, 0.10, 0.28], 'triangle', 0.22);
+}
+
+function playWrongSound() {
+  // 띠-용 (G4 -> D#4)
+  playTone([392.00, 311.13], [0.15, 0.26], 'sine', 0.18);
 }
 
 // 1. 듣기 (TTS)
@@ -295,9 +350,11 @@ function startSTT() {
   };
 
   recognition.onend = () => {
+    playMicEndSound();
     micBtn.classList.remove('recording');
   };
 
+  playMicStartSound();
   recognition.start();
 }
 
@@ -466,12 +523,14 @@ function showFeedback(isCorrect, reason) {
   fb.classList.remove('hidden');
   if (isCorrect) {
     score++;
+    playCorrectSound();
     icon.className = 'fb-circle fb-ok';
     icon.innerText = 'O';
     const praises = ['최고예요! 딱 맞혔어요! 🌟', '우와, 정말 잘했어요! 👏', '딩동댕! 참 똑똑하네요! 🎉', '멋져요! 정답입니다! 💖'];
     title.innerText = praises[Math.floor(Math.random() * praises.length)];
     reasonEl.innerText = '정말 대단해요! 다음 문제도 신나게 풀어볼까요?';
   } else {
+    playWrongSound();
     icon.className = 'fb-circle fb-no';
     icon.innerText = 'X';
     title.innerText = '아깝다! 조금만 더 살펴볼까요? 💪';
