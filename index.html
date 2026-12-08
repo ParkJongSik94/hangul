@@ -78,7 +78,7 @@
     <div class="stat-pill">재미있는 한글 놀이 500문제!</div>
     <p class="desc">듣기, 읽기, 쓰기 30문제를 함께 풀어볼까요?<br>할 때마다 새로운 문제가 나와서 정말 재미있어요!</p>
     <button class="btn-main" onclick="startQuiz()">한글 공부 시작하기 🚀</button>
-    <div class="version-tag">Ver 7</div>
+    <div class="version-tag">Ver 8</div>
   </div>
 
   <!-- 문제 화면 -->
@@ -195,8 +195,46 @@ function generateQuiz() {
   return shuffle([...listens, ...reads, ...writes]);
 }
 
+
+// 화면 꺼짐 방지 (Screen Wake Lock API)
+let wakeLockSentinel = null;
+
+async function requestKeepScreenOn() {
+  try {
+    if ('wakeLock' in navigator && !wakeLockSentinel) {
+      wakeLockSentinel = await navigator.wakeLock.request('screen');
+      wakeLockSentinel.addEventListener('release', () => {
+        wakeLockSentinel = null;
+      });
+    }
+  } catch (e) {
+    wakeLockSentinel = null;
+  }
+}
+
+async function releaseKeepScreenOn() {
+  try {
+    if (wakeLockSentinel) {
+      await wakeLockSentinel.release();
+      wakeLockSentinel = null;
+    }
+  } catch (e) {
+    wakeLockSentinel = null;
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    const quizScreen = document.getElementById('screen-quiz');
+    if (quizScreen && !quizScreen.classList.contains('hidden')) {
+      requestKeepScreenOn();
+    }
+  }
+});
+
 function startQuiz() {
   ensureAudio();
+  requestKeepScreenOn();
   quizList = generateQuiz();
   currentIdx = 0;
   score = 0;
@@ -719,6 +757,7 @@ function nextQuestion() {
   document.getElementById('screen-feedback').classList.add('hidden');
   currentIdx++;
   if (currentIdx >= 30) {
+    releaseKeepScreenOn();
     document.getElementById('screen-quiz').classList.add('hidden');
     document.getElementById('screen-end').classList.remove('hidden');
     document.getElementById('final-score').innerText = `30문제 중에서 ${score}문제나 맞혔어요! 정말 최고예요! 🎈`;
