@@ -144,6 +144,9 @@ let selectedChoice = null;
 let recognizedText = '';
 let currentCheckpoints = [];
 let hitCheckpoints = new Set();
+let totalDrawnPoints = 0;
+let outsidePoints = 0;
+let strokeCount = 0;
 let isDrawing = false;
 
 function shuffle(arr) {
@@ -205,6 +208,9 @@ function renderQuestion() {
   selectedChoice = null;
   recognizedText = '';
   hitCheckpoints.clear();
+  totalDrawnPoints = 0;
+  outsidePoints = 0;
+  strokeCount = 0;
 
   document.getElementById('q-counter').innerText = `${currentIdx + 1} / 30`;
   document.getElementById('progress-bar').style.width = `${((currentIdx + 1) / 30) * 100}%`;
@@ -297,29 +303,69 @@ function playWrongSound() {
   playTone([392.00, 311.13], [0.15, 0.26], 'sine', 0.18);
 }
 
-// 1. 듣기 (TTS)
+// 1. 듣기 (TTS) - 듣기평가처럼 한 글자씩 420ms 딜레이를 주어 또박또박 재생
+let ttsTimer = null;
+let ttsSessionId = 0;
+
+function stopTTS() {
+  ttsSessionId++;
+  if (ttsTimer) {
+    clearTimeout(ttsTimer);
+    ttsTimer = null;
+  }
+  if (window.speechSynthesis) {
+    window.speechSynthesis.cancel();
+  }
+}
+
 function playTTS() {
   const q = quizList[currentIdx];
   if (!window.speechSynthesis) return;
-  window.speechSynthesis.cancel();
-  const utter = new SpeechSynthesisUtterance(q.tts);
-  utter.lang = 'ko-KR';
-  utter.rate = 0.85;
+  stopTTS();
+
+  const currentSession = ttsSessionId;
+  const chars = Array.from(q.tts.replace(/\s+/g, ''));
   const spkBtn = document.getElementById('btn-speaker');
   const statusEl = document.getElementById('tts-status');
-  utter.onstart = () => {
-    spkBtn.classList.add('recording');
-    statusEl.innerText = '소리가 나오고 있어요! 귀 기울여 들어보세요 👂';
-  };
-  utter.onend = () => {
-    spkBtn.classList.remove('recording');
-    statusEl.innerText = '한 번 더 듣고 싶으면 스피커를 다시 눌러주세요!';
-  };
-  utter.onerror = () => {
-    spkBtn.classList.remove('recording');
-    statusEl.innerText = '스피커 버튼을 다시 한 번 눌러주세요!';
-  };
-  window.speechSynthesis.speak(utter);
+
+  spkBtn.classList.add('recording');
+  statusEl.innerText = '소리가 나오고 있어요! 귀 기울여 들어보세요 👂';
+
+  let idx = 0;
+  function speakNextChar() {
+    if (currentSession !== ttsSessionId) return;
+    if (idx >= chars.length) {
+      spkBtn.classList.remove('recording');
+      statusEl.innerText = '한 번 더 듣고 싶으면 스피커를 다시 눌러주세요!';
+      return;
+    }
+
+    const utter = new SpeechSynthesisUtterance(chars[idx]);
+    utter.lang = 'ko-KR';
+    utter.rate = 0.85;
+    utter.pitch = 1.05;
+
+    utter.onend = () => {
+      if (currentSession !== ttsSessionId) return;
+      idx++;
+      if (idx < chars.length) {
+        ttsTimer = setTimeout(speakNextChar, 420);
+      } else {
+        spkBtn.classList.remove('recording');
+        statusEl.innerText = '한 번 더 듣고 싶으면 스피커를 다시 눌러주세요!';
+      }
+    };
+
+    utter.onerror = () => {
+      if (currentSession !== ttsSessionId) return;
+      spkBtn.classList.remove('recording');
+      statusEl.innerText = '스피커 버튼을 다시 한 번 눌러주세요!';
+    };
+
+    window.speechSynthesis.speak(utter);
+  }
+
+  speakNextChar();
 }
 
 // 2. 읽기 (STT) + 편집거리 유사도 판정
@@ -399,8 +445,11 @@ function buildCheckpoints(strokes, stepPx) {
 function initCanvas(q) {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   hitCheckpoints.clear();
+  totalDrawnPoints = 0;
+  outsidePoints = 0;
+  strokeCount = 0;
   const len = q.char.length;
-  const stepPx = len >= 3 ? 16 : 22;
+  const stepPx = len >= 3 ? 12 : 16;
   currentCheckpoints = buildCheckpoints(q.strokes, stepPx);
   
   // 글자 칸 가이드 그리기
@@ -444,6 +493,7 @@ function getPos(e) {
 function handleDrawStart(e) {
   e.preventDefault();
   isDrawing = true;
+  strokeCount++;
   const len = quizList[currentIdx].char.length;
   const pos = getPos(e);
   ctx.strokeStyle = '#10b981';
@@ -471,12 +521,25 @@ function handleDrawEnd() {
 
 function checkHit(x, y) {
   const len = quizList[currentIdx].char.length;
-  const radius = len === 1 ? 30 : (len === 2 ? 25 : (len === 3 ? 21 : 18));
+  const hitRadius = len === 1 ? 22 : (len === 2 ? 18 : (len === 3 ? 15 : 13));
+  const safeZoneRadius = hitRadius + 8;
+
+  totalDrawnPoints++;
+  let isNearAnyPoint = false;
+
   currentCheckpoints.forEach((cp, idx) => {
-    if (Math.hypot(x - cp[0], y - cp[1]) <= radius) {
+    const dist = Math.hypot(x - cp[0], y - cp[1]);
+    if (dist <= hitRadius) {
       hitCheckpoints.add(idx);
     }
+    if (dist <= safeZoneRadius) {
+      isNearAnyPoint = true;
+    }
   });
+
+  if (!isNearAnyPoint) {
+    outsidePoints++;
+  }
 }
 
 canvas.addEventListener('mousedown', handleDrawStart);
@@ -488,6 +551,7 @@ window.addEventListener('touchend', handleDrawEnd);
 
 // 정답 검증
 function checkAnswer() {
+  stopTTS();
   const q = quizList[currentIdx];
   let isCorrect = false;
 
@@ -506,12 +570,35 @@ function checkAnswer() {
     const sim = getSimilarity(recognizedText, cleanTarget);
     isCorrect = recognizedText.includes(cleanTarget) || cleanTarget.includes(recognizedText) || sim >= 0.7;
   } else if (q.type === 'write') {
-    if (hitCheckpoints.size === 0) {
+    if (totalDrawnPoints < 5) {
       alert('먼저 손가락으로 점선을 따라 글자를 써주세요! ✏️');
       return;
     }
-    const ratio = hitCheckpoints.size / currentCheckpoints.length;
-    isCorrect = (ratio >= 0.78);
+    const coverageRatio = hitCheckpoints.size / currentCheckpoints.length;
+    const outsideRatio = outsidePoints / totalDrawnPoints;
+    const expectedStrokes = q.strokes.length;
+
+    const minStrokes = Math.max(1, Math.floor(expectedStrokes * 0.5));
+    const maxStrokes = Math.ceil(expectedStrokes * 1.8) + 2;
+
+    const isAccurate = (coverageRatio >= 0.80);
+    const isClean = (outsideRatio <= 0.32);
+    const isStrokeValid = (strokeCount >= minStrokes && strokeCount <= maxStrokes);
+
+    isCorrect = (isAccurate && isClean && isStrokeValid);
+
+    if (!isCorrect) {
+      let customReason = q.reason;
+      if (!isClean) {
+        customReason = '점선 바깥으로 너무 많이 벗어났어요! 점선 위를 따라 예쁘게 다시 써볼까요?';
+      } else if (!isStrokeValid) {
+        customReason = '획수가 맞지 않아요! 점선을 하나씩 끊어서 차례대로 써볼까요?';
+      } else if (!isAccurate) {
+        customReason = '아직 다 쓰지 않은 부분이 있어요! 점선 끝까지 꼼꼼하게 따라 써주세요.';
+      }
+      showFeedback(false, customReason);
+      return;
+    }
   }
 
   showFeedback(isCorrect, q.reason);
@@ -542,6 +629,7 @@ function showFeedback(isCorrect, reason) {
 }
 
 function nextQuestion() {
+  stopTTS();
   document.getElementById('screen-feedback').classList.add('hidden');
   currentIdx++;
   if (currentIdx >= 30) {
