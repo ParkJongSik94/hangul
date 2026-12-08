@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>스마트 한글 공부</title>
+<style>
+  :root {
+    --bg: #f4f7f6;
+    --card: #ffffff;
+    --primary: #10b981;
+    --primary-dark: #059669;
+    --text: #1f2937;
+    --sub: #6b7280;
+    --border: #e5e7eb;
+    --danger: #ef4444;
+  }
+  * { box-sizing: border-box; font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; user-select: none; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: var(--bg); color: var(--text); display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 16px; }
+  .app { width: 100%; max-width: 480px; background: var(--card); border-radius: 24px; box-shadow: 0 10px 25px rgba(0,0,0,0.05); padding: 28px 24px; text-align: center; position: relative; overflow: hidden; }
+  .hidden { display: none !important; }
+  
+  /* Header & Progress */
+  .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; font-size: 14px; font-weight: 700; color: var(--sub); }
+  .badge { background: #ecfdf5; color: var(--primary-dark); padding: 4px 12px; border-radius: 99px; font-size: 13px; }
+  .progress-bg { width: 100%; height: 8px; background: var(--border); border-radius: 99px; overflow: hidden; margin-bottom: 24px; }
+  .progress-bar { height: 100%; background: var(--primary); width: 0%; transition: width 0.3s ease; }
+
+  /* Typography & Buttons */
+  h1 { font-size: 26px; margin: 0 0 12px; color: var(--text); }
+  p.desc { font-size: 15px; color: var(--sub); margin: 0 0 28px; line-height: 1.5; }
+  .question-title { font-size: 20px; font-weight: 700; margin-bottom: 20px; line-height: 1.4; word-break: keep-all; }
+  
+  .btn-main { width: 100%; padding: 16px; border: none; border-radius: 16px; background: var(--primary); color: #fff; font-size: 18px; font-weight: 700; cursor: pointer; transition: transform 0.1s, background 0.2s; }
+  .btn-main:active { transform: scale(0.98); background: var(--primary-dark); }
+  .btn-main:disabled { background: #d1d5db; cursor: not-allowed; }
+  
+  .btn-icon { width: 88px; height: 88px; border-radius: 50%; border: 3px solid var(--primary); background: #ecfdf5; color: var(--primary-dark); font-size: 36px; display: inline-flex; justify-content: center; align-items: center; cursor: pointer; margin: 10px auto 20px; transition: all 0.2s; }
+  .btn-icon.recording { background: #fee2e2; border-color: var(--danger); color: var(--danger); animation: pulse 1.2s infinite; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(239,68,68,0.4); } 70% { box-shadow: 0 0 0 15px rgba(239,68,68,0); } 100% { box-shadow: 0 0 0 0 rgba(239,68,68,0); } }
+
+  /* Listening Choices */
+  .choices { display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px; }
+  .choice-btn { width: 100%; padding: 14px 18px; border: 2px solid var(--border); border-radius: 14px; background: #fff; font-size: 18px; font-weight: 600; color: var(--text); text-align: left; cursor: pointer; display: flex; align-items: center; gap: 12px; transition: all 0.15s; }
+  .choice-btn span.num { width: 28px; height: 28px; border-radius: 50%; background: var(--bg); display: inline-flex; justify-content: center; align-items: center; font-size: 14px; font-weight: 700; color: var(--sub); }
+  .choice-btn.selected { border-color: var(--primary); background: #ecfdf5; }
+  .choice-btn.selected span.num { background: var(--primary); color: #fff; }
+
+  /* Reading Display */
+  .target-word { font-size: 48px; font-weight: 800; color: var(--text); background: var(--bg); padding: 24px; border-radius: 20px; margin-bottom: 16px; letter-spacing: 2px; }
+  .stt-result { font-size: 15px; color: var(--sub); min-height: 22px; margin-bottom: 16px; }
+
+  /* Writing Canvas */
+  .canvas-wrap { position: relative; width: 260px; height: 260px; margin: 0 auto 16px; border: 2px dashed #cbd5e1; border-radius: 20px; background: #fafafa; touch-action: none; }
+  canvas { display: block; border-radius: 18px; cursor: crosshair; }
+  .btn-sub { background: var(--bg); border: 1px solid var(--border); padding: 8px 16px; border-radius: 10px; font-size: 14px; font-weight: 600; color: var(--sub); cursor: pointer; margin-bottom: 16px; }
+
+  /* Feedback Modal Overlay */
+  .feedback { position: absolute; inset: 0; background: rgba(255,255,255,0.97); display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 28px; z-index: 10; }
+  .fb-circle { width: 80px; height: 80px; border-radius: 50%; display: flex; justify-content: center; align-items: center; font-size: 40px; font-weight: 800; margin-bottom: 16px; }
+  .fb-ok { background: #d1fae5; color: var(--primary-dark); }
+  .fb-no { background: #fee2e2; color: var(--danger); }
+  .fb-title { font-size: 24px; font-weight: 800; margin-bottom: 10px; }
+  .fb-reason { font-size: 16px; color: var(--sub); line-height: 1.5; margin-bottom: 28px; word-break: keep-all; }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <!-- 시작 화면 -->
+  <div id="screen-start">
+    <div style="font-size: 48px; margin-bottom: 12px;">🌱</div>
+    <h1>스마트 한글 공부</h1>
+    <p class="desc">듣기, 읽기, 쓰기 30문제를 풀며<br>재미있게 한글 실력을 키워보아요!</p>
+    <button class="btn-main" onclick="startQuiz()">한글 공부 시작하기</button>
+  </div>
+
+  <!-- 문제 화면 -->
+  <div id="screen-quiz" class="hidden">
+    <div class="header">
+      <span id="q-type" class="badge">듣기</span>
+      <span id="q-counter">1 / 30</span>
+    </div>
+    <div class="progress-bg"><div id="progress-bar" class="progress-bar"></div></div>
+    
+    <div id="q-title" class="question-title"></div>
+
+    <!-- 듣기 영역 -->
+    <div id="area-listen" class="hidden">
+      <button class="btn-icon" onclick="playTTS()">🔊</button>
+      <div id="choices-box" class="choices"></div>
+    </div>
+
+    <!-- 읽기 영역 -->
+    <div id="area-read" class="hidden">
+      <div id="read-word" class="target-word"></div>
+      <button id="btn-mic" class="btn-icon" onclick="startSTT()">🎤</button>
+      <div id="stt-status" class="stt-result">마이크 버튼을 누르고 소리 내어 읽어주세요</div>
+    </div>
+
+    <!-- 쓰기 영역 -->
+    <div id="area-write" class="hidden">
+      <div class="canvas-wrap">
+        <canvas id="write-canvas" width="256" height="256"></canvas>
+      </div>
+      <button class="btn-sub" onclick="clearCanvas()">지우고 다시 쓰기</button>
+    </div>
+
+    <button id="btn-submit" class="btn-main" onclick="checkAnswer()">정답 확인</button>
+  </div>
+
+  <!-- 피드백 화면 -->
+  <div id="screen-feedback" class="feedback hidden">
+    <div id="fb-icon" class="fb-circle"></div>
+    <div id="fb-title" class="fb-title"></div>
+    <div id="fb-reason" class="fb-reason"></div>
+    <button class="btn-main" onclick="nextQuestion()">다음 문제</button>
+  </div>
+
+  <!-- 결과 화면 -->
+  <div id="screen-end" class="hidden">
+    <div style="font-size: 56px; margin-bottom: 12px;">🏆</div>
+    <h1>참 잘했어요!</h1>
+    <p id="final-score" class="desc" style="font-size: 20px; font-weight: 700; color: var(--primary-dark);"></p>
+    <button class="btn-main" onclick="startQuiz()">새로운 30문제 다시하기</button>
+  </div>
+</div>
+
+<script>
+// 문제 은행 (실제 서비스 시 각 유형별 30~50개 이상으로 확장)
+const QUESTION_POOL = [
+  // 듣기 문제
+  { type: 'listen', prompt: '스피커를 누르고 들려주는 단어를 찾으세요.', tts: '코끼리', choices: ['기린', '코끼리', '하마', '사자', '호랑이'], answer: 1, reason: '소리를 다시 잘 들어보세요. 코가 긴 동물 "코끼리"입니다.' },
+  { type: 'listen', prompt: '스피커를 누르고 알맞은 낱말을 고르세요.', tts: '무지개', choices: ['무지개', '소나기', '구름', '햇님', '바람'], answer: 0, reason: '비가 온 뒤 하늘에 뜨는 일곱 빛깔 "무지개"입니다.' },
+  { type: 'listen', prompt: '들려주는 음식 이름은 무엇인가요?', tts: '수박', choices: ['참외', '딸기', '포도', '수박', '사과'], answer: 3, reason: '여름에 먹는 시원하고 빨간 과일 "수박"입니다.' },
+  
+  // 읽기 문제
+  { type: 'read', prompt: '마이크 버튼을 누른 뒤 보이는 글자를 읽어주세요.', target: '다람쥐', reason: '받침에 주의하며 "다-람-쥐"라고 또박또박 읽어보세요.' },
+  { type: 'read', prompt: '마이크 버튼을 누른 뒤 보이는 글자를 읽어주세요.', target: '자동차', reason: '"자-동-차" 세 글자를 천천히 소리 내어 읽어보세요.' },
+  { type: 'read', prompt: '마이크 버튼을 누른 뒤 보이는 글자를 읽어주세요.', target: '어린이집', reason: '받침이 있는 글자예요. "어-린-이-집"이라고 읽어보세요.' },
+
+  // 쓰기 문제 (체크포인트 좌표: 256x256 기준)
+  { type: 'write', prompt: '점선을 따라 "ㄴ"을 바르게 써보세요.', char: 'ㄴ', guidePath: [[70,60],[70,190],[200,190]], checkpoints: [[70,65],[70,130],[70,190],[135,190],[195,190]], reason: '위에서 아래로 먼저 긋고, 꺾어서 오른쪽으로 길게 그어야 합니다.' },
+  { type: 'write', prompt: '점선을 따라 "ㄱ"을 바르게 써보세요.', char: 'ㄱ', guidePath: [[60,70],[190,70],[190,195]], checkpoints: [[65,70],[130,70],[190,70],[190,130],[190,190]], reason: '왼쪽에서 오른쪽으로 먼저 긋고, 아래로 내려그어야 합니다.' },
+  { type: 'write', prompt: '점선을 따라 "ㄷ"을 바르게 써보세요.', char: 'ㄷ', guidePath: [[190,65],[70,65],[70,190],[195,190]], checkpoints: [[185,65],[120,65],[70,65],[70,130],[70,190],[130,190],[190,190]], reason: '위쪽 가로획을 먼저 긋고, 내려와서 아래 가로획을 그어야 합니다.' }
+];
+
+let quizList = [];
+let currentIdx = 0;
+let score = 0;
+let selectedChoice = null;
+let recognizedText = '';
+let hitCheckpoints = new Set();
+let isDrawing = false;
+
+// 30문제 무작위 구성 (현재 샘플 풀 반복 복제 후 셔플 -> 실제 데이터 추가 시 중복 제거됨)
+function generateQuiz() {
+  let pool = [];
+  while (pool.length < 30) {
+    pool = pool.concat(JSON.parse(JSON.stringify(QUESTION_POOL)));
+  }
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool.slice(0, 30);
+}
+
+function startQuiz() {
+  quizList = generateQuiz();
+  currentIdx = 0;
+  score = 0;
+  document.getElementById('screen-start').classList.add('hidden');
+  document.getElementById('screen-end').classList.add('hidden');
+  document.getElementById('screen-quiz').classList.remove('hidden');
+  renderQuestion();
+}
+
+function renderQuestion() {
+  const q = quizList[currentIdx];
+  selectedChoice = null;
+  recognizedText = '';
+  hitCheckpoints.clear();
+
+  document.getElementById('q-counter').innerText = `${currentIdx + 1} / 30`;
+  document.getElementById('progress-bar').style.width = `${((currentIdx + 1) / 30) * 100}%`;
+  document.getElementById('q-title').innerText = q.prompt;
+
+  document.getElementById('area-listen').classList.add('hidden');
+  document.getElementById('area-read').classList.add('hidden');
+  document.getElementById('area-write').classList.add('hidden');
+
+  if (q.type === 'listen') {
+    document.getElementById('q-type').innerText = '듣기 문제';
+    document.getElementById('area-listen').classList.remove('hidden');
+    const box = document.getElementById('choices-box');
+    box.innerHTML = '';
+    q.choices.forEach((c, idx) => {
+      const btn = document.createElement('button');
+      btn.className = 'choice-btn';
+      btn.innerHTML = `<span class="num">${idx + 1}</span> ${c}`;
+      btn.onclick = () => {
+        document.querySelectorAll('.choice-btn').forEach(b => b.classList.remove('selected'));
+        btn.classList.add('selected');
+        selectedChoice = idx;
+      };
+      box.appendChild(btn);
+    });
+    setTimeout(playTTS, 300);
+  } else if (q.type === 'read') {
+    document.getElementById('q-type').innerText = '읽기 문제';
+    document.getElementById('area-read').classList.remove('hidden');
+    document.getElementById('read-word').innerText = q.target;
+    document.getElementById('stt-status').innerText = '마이크 버튼을 누르고 소리 내어 읽어주세요';
+  } else if (q.type === 'write') {
+    document.getElementById('q-type').innerText = '쓰기 문제';
+    document.getElementById('area-write').classList.remove('hidden');
+    initCanvas(q);
+  }
+}
+
+// 1. 듣기 (TTS)
+function playTTS() {
+  const q = quizList[currentIdx];
+  if (!window.speechSynthesis) return;
+  window.speechSynthesis.cancel();
+  const utter = new SpeechSynthesisUtterance(q.tts);
+  utter.lang = 'ko-KR';
+  utter.rate = 0.85; // 아이들을 위해 약간 천천히 발음
+  window.speechSynthesis.speak(utter);
+}
+
+// 2. 읽기 (STT)
+function startSTT() {
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    alert('현재 브라우저에서는 음성 인식을 지원하지 않습니다. 크롬 또는 삼성 인터넷을 사용해주세요.');
+    return;
+  }
+  const recognition = new SpeechRecognition();
+  recognition.lang = 'ko-KR';
+  recognition.interimResults = false;
+  recognition.maxAlternatives = 3;
+
+  const micBtn = document.getElementById('btn-mic');
+  const statusEl = document.getElementById('stt-status');
+
+  recognition.onstart = () => {
+    micBtn.classList.add('recording');
+    statusEl.innerText = '듣고 있어요... 지금 읽어주세요!';
+  };
+
+  recognition.onresult = (event) => {
+    const transcript = event.results[0][0].transcript.replace(/\s+/g, '');
+    recognizedText = transcript;
+    statusEl.innerText = `들은 내용: "${transcript}"`;
+  };
+
+  recognition.onerror = () => {
+    statusEl.innerText = '소리가 잘 들리지 않았어요. 다시 눌러주세요.';
+  };
+
+  recognition.onend = () => {
+    micBtn.classList.remove('recording');
+  };
+
+  recognition.start();
+}
+
+// 3. 쓰기 (Canvas & Checkpoint 판정)
+const canvas = document.getElementById('write-canvas');
+const ctx = canvas.getContext('2d');
+
+function initCanvas(q) {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  hitCheckpoints.clear();
+  
+  // 점선 가이드 그리기
+  ctx.save();
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 14;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.setLineDash([12, 16]);
+  ctx.beginPath();
+  q.guidePath.forEach((pt, i) => {
+    if (i === 0) ctx.moveTo(pt[0], pt[1]);
+    else ctx.lineTo(pt[0], pt[1]);
+  });
+  ctx.stroke();
+  ctx.restore();
+}
+
+function clearCanvas() {
+  initCanvas(quizList[currentIdx]);
+}
+
+function getPos(e) {
+  const rect = canvas.getBoundingClientRect();
+  const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+  const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+  return { x: clientX - rect.left, y: clientY - rect.top };
+}
+
+function handleDrawStart(e) {
+  e.preventDefault();
+  isDrawing = true;
+  const pos = getPos(e);
+  ctx.strokeStyle = '#10b981';
+  ctx.lineWidth = 14;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.moveTo(pos.x, pos.y);
+  checkHit(pos.x, pos.y);
+}
+
+function handleDrawMove(e) {
+  if (!isDrawing) return;
+  e.preventDefault();
+  const pos = getPos(e);
+  ctx.lineTo(pos.x, pos.y);
+  ctx.stroke();
+  checkHit(pos.x, pos.y);
+}
+
+function handleDrawEnd() {
+  isDrawing = false;
+}
+
+function checkHit(x, y) {
+  const q = quizList[currentIdx];
+  if (q.type !== 'write') return;
+  q.checkpoints.forEach((cp, idx) => {
+    const dist = Math.hypot(x - cp[0], y - cp[1]);
+    if (dist <= 32) { // 32px 허용 반경
+      hitCheckpoints.add(idx);
+    }
+  });
+}
+
+canvas.addEventListener('mousedown', handleDrawStart);
+canvas.addEventListener('mousemove', handleDrawMove);
+window.addEventListener('mouseup', handleDrawEnd);
+canvas.addEventListener('touchstart', handleDrawStart, { passive: false });
+canvas.addEventListener('touchmove', handleDrawMove, { passive: false });
+window.addEventListener('touchend', handleDrawEnd);
+
+// 정답 검증 로직
+function checkAnswer() {
+  const q = quizList[currentIdx];
+  let isCorrect = false;
+
+  if (q.type === 'listen') {
+    if (selectedChoice === null) {
+      alert('보기 1~5번 중 하나를 선택해주세요.');
+      return;
+    }
+    isCorrect = (selectedChoice === q.answer);
+  } else if (q.type === 'read') {
+    if (!recognizedText) {
+      alert('마이크 버튼을 누르고 글자를 먼저 읽어주세요.');
+      return;
+    }
+    // 공백 제거 후 일치하거나 정답 단어가 포함되어 있으면 통과
+    isCorrect = recognizedText.includes(q.target) || q.target.includes(recognizedText);
+  } else if (q.type === 'write') {
+    // 전체 체크포인트의 80% 이상 통과 시 정답 인정
+    const ratio = hitCheckpoints.size / q.checkpoints.length;
+    isCorrect = (ratio >= 0.8);
+  }
+
+  showFeedback(isCorrect, q.reason);
+}
+
+function showFeedback(isCorrect, reason) {
+  const fb = document.getElementById('screen-feedback');
+  const icon = document.getElementById('fb-icon');
+  const title = document.getElementById('fb-title');
+  const reasonEl = document.getElementById('fb-reason');
+
+  fb.classList.remove('hidden');
+  if (isCorrect) {
+    score++;
+    icon.className = 'fb-circle fb-ok';
+    icon.innerText = 'O';
+    title.innerText = '참 잘했어요! 정답입니다!';
+    reasonEl.innerText = '정말 멋지게 해냈어요. 다음 문제도 도전해 볼까요?';
+  } else {
+    icon.className = 'fb-circle fb-no';
+    icon.innerText = 'X';
+    title.innerText = '아쉬워요! 다시 생각해 볼까요?';
+    reasonEl.innerText = reason;
+  }
+}
+
+function nextQuestion() {
+  document.getElementById('screen-feedback').classList.add('hidden');
+  currentIdx++;
+  if (currentIdx >= 30) {
+    document.getElementById('screen-quiz').classList.add('hidden');
+    document.getElementById('screen-end').classList.remove('hidden');
+    document.getElementById('final-score').innerText = `30문제 중 ${score}문제를 맞혔어요!`;
+  } else {
+    renderQuestion();
+  }
+}
+</script>
+</body>
+</html>
