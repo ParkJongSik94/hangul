@@ -78,7 +78,7 @@
     <div class="stat-pill">재미있는 한글 놀이 500문제!</div>
     <p class="desc">듣기, 읽기, 쓰기 30문제를 함께 풀어볼까요?<br>할 때마다 새로운 문제가 나와서 정말 재미있어요!</p>
     <button class="btn-main" onclick="startQuiz()">한글 공부 시작하기 🚀</button>
-    <div class="version-tag">Ver 2</div>
+    <div class="version-tag">Ver 4</div>
   </div>
 
   <!-- 문제 화면 -->
@@ -428,16 +428,28 @@ function getSimilarity(s1, s2) {
 const canvas = document.getElementById('write-canvas');
 const ctx = canvas.getContext('2d');
 
-function buildCheckpoints(strokes, stepPx) {
+function buildCheckpoints(strokes, boxes, stepPx) {
   const pts = [];
   strokes.forEach(stroke => {
+    const midPt = stroke[Math.floor(stroke.length / 2)];
+    let charIdx = 0;
+    boxes.forEach(([bx, by, bw, bh], bIdx) => {
+      if (midPt[0] >= bx - 6 && midPt[0] <= bx + bw + 6) {
+        charIdx = bIdx;
+      }
+    });
+
     for (let i = 0; i < stroke.length - 1; i++) {
       const [x1, y1] = stroke[i];
       const [x2, y2] = stroke[i + 1];
       const dist = Math.hypot(x2 - x1, y2 - y1);
       const steps = Math.max(2, Math.floor(dist / stepPx));
       for (let s = 0; s <= steps; s++) {
-        pts.push([x1 + ((x2 - x1) * s) / steps, y1 + ((y2 - y1) * s) / steps]);
+        pts.push({
+          x: x1 + ((x2 - x1) * s) / steps,
+          y: y1 + ((y2 - y1) * s) / steps,
+          charIdx: charIdx
+        });
       }
     }
   });
@@ -451,8 +463,8 @@ function initCanvas(q) {
   outsidePoints = 0;
   strokeCount = 0;
   const len = q.char.length;
-  const stepPx = len >= 3 ? 12 : 16;
-  currentCheckpoints = buildCheckpoints(q.strokes, stepPx);
+  const stepPx = len >= 3 ? 10 : 12;
+  currentCheckpoints = buildCheckpoints(q.strokes, q.boxes, stepPx);
   
   // 글자 칸 가이드 그리기
   ctx.save();
@@ -523,14 +535,14 @@ function handleDrawEnd() {
 
 function checkHit(x, y) {
   const len = quizList[currentIdx].char.length;
-  const hitRadius = len === 1 ? 22 : (len === 2 ? 18 : (len === 3 ? 15 : 13));
+  const hitRadius = len === 1 ? 21 : (len === 2 ? 16 : (len === 3 ? 13 : 11));
   const safeZoneRadius = hitRadius + 8;
 
   totalDrawnPoints++;
   let isNearAnyPoint = false;
 
   currentCheckpoints.forEach((cp, idx) => {
-    const dist = Math.hypot(x - cp[0], y - cp[1]);
+    const dist = Math.hypot(x - cp.x, y - cp.y);
     if (dist <= hitRadius) {
       hitCheckpoints.add(idx);
     }
@@ -576,27 +588,45 @@ function checkAnswer() {
       alert('먼저 손가락으로 점선을 따라 글자를 써주세요! ✏️');
       return;
     }
-    const coverageRatio = hitCheckpoints.size / currentCheckpoints.length;
     const outsideRatio = outsidePoints / totalDrawnPoints;
     const expectedStrokes = q.strokes.length;
 
-    const minStrokes = Math.max(1, Math.floor(expectedStrokes * 0.5));
-    const maxStrokes = Math.ceil(expectedStrokes * 1.8) + 2;
+    const charTotal = {};
+    const charHit = {};
+    currentCheckpoints.forEach((cp, idx) => {
+      charTotal[cp.charIdx] = (charTotal[cp.charIdx] || 0) + 1;
+      if (hitCheckpoints.has(idx)) {
+        charHit[cp.charIdx] = (charHit[cp.charIdx] || 0) + 1;
+      }
+    });
 
-    const isAccurate = (coverageRatio >= 0.80);
-    const isClean = (outsideRatio <= 0.32);
+    let failedCharIdx = -1;
+    for (const cIdx of Object.keys(charTotal)) {
+      const ratio = (charHit[cIdx] || 0) / charTotal[cIdx];
+      if (ratio < 0.75) {
+        failedCharIdx = Number(cIdx);
+        break;
+      }
+    }
+
+    const minStrokes = Math.max(1, Math.floor(expectedStrokes * 0.60));
+    const maxStrokes = Math.ceil(expectedStrokes * 1.7) + 2;
+
+    const isAllCharsAccurate = (failedCharIdx === -1);
+    const isClean = (outsideRatio <= 0.35);
     const isStrokeValid = (strokeCount >= minStrokes && strokeCount <= maxStrokes);
 
-    isCorrect = (isAccurate && isClean && isStrokeValid);
+    isCorrect = (isAllCharsAccurate && isClean && isStrokeValid);
 
     if (!isCorrect) {
       let customReason = q.reason;
       if (!isClean) {
-        customReason = '점선 바깥으로 너무 많이 벗어났어요! 점선 위를 따라 예쁘게 다시 써볼까요?';
+        customReason = '점선 바깥으로 벗어난 선이 있어요! 모음 모양(ㅗ, ㅜ, ㅏ, ㅓ)을 잘 보고 점선 위를 따라 써볼까요?';
+      } else if (!isAllCharsAccurate) {
+        const wrongChar = q.char[failedCharIdx] || '';
+        customReason = `"${wrongChar}" 글자 모양이 조금 달라요! 점선 끝까지 정확하게 따라 써주세요.`;
       } else if (!isStrokeValid) {
         customReason = '획수가 맞지 않아요! 점선을 하나씩 끊어서 차례대로 써볼까요?';
-      } else if (!isAccurate) {
-        customReason = '아직 다 쓰지 않은 부분이 있어요! 점선 끝까지 꼼꼼하게 따라 써주세요.';
       }
       showFeedback(false, customReason);
       return;
