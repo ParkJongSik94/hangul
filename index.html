@@ -130,10 +130,10 @@
     </div>
     <div style="font-size: 48px; margin-bottom: 8px;">🌱</div>
     <h1>스마트 한글 공부</h1>
-    <div class="stat-pill">단계별 한글 놀이 총 1,056문제! (1단계 456 · 2단계 300 · 3단계 300)</div>
+    <div id="stat-pill" class="stat-pill"></div>
     <p id="start-desc-text" class="desc">듣기, 읽기, 쓰기 30문제를 함께 풀어볼까요?<br>할 때마다 새로운 문제가 나와서 정말 재미있어요!</p>
     <button class="btn-main" onclick="startQuiz(event)">한글 공부 시작하기 🚀</button>
-    <div class="version-tag">Ver 59</div>
+    <div class="version-tag">Ver 60</div>
   </div>
 
   <!-- 문제 화면 -->
@@ -268,14 +268,26 @@ function pickWithRotation(poolItems, keyField, level, category, count) {
 }
 
 
+function levelQuestionTotal(info) {
+  return (info.listen || []).length + (info.read || []).length + (info.write || []).length;
+}
+
 function updateDifficultyUI() {
   const info = LEVEL_POOLS[String(currentLevel)] || LEVEL_POOLS["1"];
   const stageEl = document.getElementById("diff-stage-text");
   const ageEl = document.getElementById("diff-age-text");
   if (stageEl) stageEl.innerText = `난이도업 · ${currentLevel}단계`;
-  const levelTotal = (info.listen || []).length + (info.read || []).length + (info.write || []).length;
-  if (ageEl) ageEl.innerText = `${info.ageLabel} (${levelTotal}문제)`;
+  if (ageEl) ageEl.innerText = `${info.ageLabel} (${levelQuestionTotal(info)}문제)`;
 }
+
+function updateStatPill() {
+  const pillEl = document.getElementById('stat-pill');
+  if (!pillEl) return;
+  const levels = ['1', '2', '3'].map(k => levelQuestionTotal(LEVEL_POOLS[k] || { listen: [], read: [], write: [] }));
+  const grandTotal = levels.reduce((a, b) => a + b, 0);
+  pillEl.innerText = `단계별 한글 놀이 총 ${grandTotal.toLocaleString()}문제! (1단계 ${levels[0]} · 2단계 ${levels[1]} · 3단계 ${levels[2]})`;
+}
+updateStatPill();
 
 function changeDifficulty(delta, ev) {
   if (isTransitionLocked) return;
