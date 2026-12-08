@@ -111,7 +111,7 @@
     <div class="stat-pill">단계별 한글 놀이 총 1,500문제! (단계당 500문항)</div>
     <p class="desc">듣기, 읽기, 쓰기 30문제를 함께 풀어볼까요?<br>할 때마다 새로운 문제가 나와서 정말 재미있어요!</p>
     <button class="btn-main" onclick="startQuiz(event)">한글 공부 시작하기 🚀</button>
-    <div class="version-tag">Ver 19</div>
+    <div class="version-tag">Ver 20</div>
   </div>
 
   <!-- 문제 화면 -->
@@ -471,35 +471,41 @@ function playWrongSound() {
   playTone([392.00, 311.13], [0.15, 0.26], 'sine', 0.18);
 }
 
-// 1. 듣기 (TTS) - 중복 클릭/연타 디바운스 + 세대 토큰으로 겹침 소리 완전 차단
+// 1. 듣기 (TTS) - 중복 클릭/연타 디바운스 + 세대 토큰 + 엔진 복구 로직
 let selectedKoVoice = null;
 let ttsUtterSeq = 0;
 let lastTtsClickTime = 0;
 let ttsWatchdogTimer = null;
 
 function loadBestKoreanVoice() {
-  if (!window.speechSynthesis) return;
-  const voices = window.speechSynthesis.getVoices();
-  if (!voices || !voices.length) return;
+  if (!window.speechSynthesis) return null;
+  const voices = window.speechSynthesis.getVoices() || [];
+  if (!voices.length) return selectedKoVoice;
 
-  const koVoices = voices.filter(v => v.lang && (v.lang.includes('ko') || v.lang.includes('KR')));
-  if (!koVoices.length) return;
+  const koVoices = voices.filter(v =>
+    (v.lang && (v.lang.toLowerCase().includes('ko') || v.lang.toLowerCase().includes('kr'))) ||
+    (v.name && /korean|한국어|yuna|sora|sun-hi|injoon|google|samsung|natural|online/i.test(v.name))
+  );
+  if (!koVoices.length) return selectedKoVoice;
 
-  const priorityKeywords = ['Natural', 'Online', 'SunHi', 'InJoon', 'Google', 'Samsung', 'Yuna', 'Sora'];
+  const priorityKeywords = ['Natural', 'Online', 'SunHi', 'InJoon', 'Google', 'Samsung', 'Yuna', 'Sora', 'Korean'];
   koVoices.sort((a, b) => {
-    const scoreA = priorityKeywords.findIndex(k => a.name.includes(k));
-    const scoreB = priorityKeywords.findIndex(k => b.name.includes(k));
+    const scoreA = priorityKeywords.findIndex(k => (a.name || '').toLowerCase().includes(k.toLowerCase()));
+    const scoreB = priorityKeywords.findIndex(k => (b.name || '').toLowerCase().includes(k.toLowerCase()));
     const rankA = scoreA === -1 ? 999 : scoreA;
     const rankB = scoreB === -1 ? 999 : scoreB;
     return rankA - rankB;
   });
 
   selectedKoVoice = koVoices[0];
+  return selectedKoVoice;
 }
 
 if (window.speechSynthesis) {
   loadBestKoreanVoice();
-  window.speechSynthesis.onvoiceschanged = loadBestKoreanVoice;
+  if ('onvoiceschanged' in window.speechSynthesis) {
+    window.speechSynthesis.onvoiceschanged = loadBestKoreanVoice;
+  }
 }
 
 function stopTTS() {
@@ -511,195 +517,139 @@ function stopTTS() {
   const spkBtn = document.getElementById('btn-speaker');
   if (spkBtn) spkBtn.classList.remove('recording');
   if (window.speechSynthesis) {
-    try { window.speechSynthesis.cancel(); } catch (e) {}
+    try {
+      if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+      window.speechSynthesis.cancel();
+    } catch (e) {}
   }
 }
 
-let ttsSeq = 0;
+function speakWordOnce(text, seq, onDone) {
+  const spkBtn = document.getElementById('btn-speaker');
+  const statusEl = document.getElementById('tts-status');
 
-function pickKoreanVoice() {
-  if (!('speechSynthesis' in window)) return null;
-  const voices = window.speechSynthesis.getVoices() || [];
-  const koVoices = voices.filter(v => (v.lang || '').toLowerCase().startsWith('ko'));
-  if (!koVoices.length) return null;
-  const preferred = koVoices.find(v => /yuna|sora|sun-hi|injoon|google|natural|online/i.test(v.name));
-  return preferred || koVoices[0];
+  const utter = new SpeechSynthesisUtterance(text);
+  utter.lang = 'ko-KR';
+  const voice = loadBestKoreanVoice();
+  if (voice) {
+    utter.voice = voice;
+  }
+  utter.rate = text.length <= 2 ? 0.78 : 0.82;
+  utter.pitch = 0.98;
+  utter.volume = 1.0;
+
+  let started = false;
+
+  utter.onstart = () => {
+    if (seq !== ttsUtterSeq) return;
+    started = true;
+    if (spkBtn) spkBtn.classList.add('recording');
+    if (statusEl) statusEl.innerText = '소리가 나오고 있어요! 귀 기울여 들어보세요 👂';
+  };
+
+  utter.onend = () => {
+    if (seq !== ttsSeqCheck(seq)) return;
+    if (ttsWatchdogTimer) {
+      clearTimeout(ttsWatchdogTimer);
+      ttsWatchdogTimer = null;
+    }
+    if (spkBtn) spkBtn.classList.remove('recording');
+    if (statusEl) statusEl.innerText = '한 번 더 듣고 싶으면 스피커를 다시 눌러주세요!';
+    if (typeof onDone === 'function') onDone(true);
+  };
+
+  utter.onerror = (ev) => {
+    if (seq !== ttsUtterSeq) return;
+    if (ttsWatchdogTimer) {
+      clearTimeout(ttsWatchdogTimer);
+      ttsWatchdogTimer = null;
+    }
+    if (spkBtn) spkBtn.classList.remove('recording');
+    const errCode = ev && ev.error ? ev.error : '';
+    if (errCode !== 'interrupted' && errCode !== 'canceled') {
+      if (statusEl) {
+        statusEl.innerText = '기기 음성(TTS)이 차단되었거나 무음 상태일 수 있어요. 소리 크기를 확인 후 다시 눌러주세요!';
+      }
+    }
+    if (typeof onDone === 'function') onDone(false);
+  };
+
+  try {
+    if (window.speechSynthesis.paused) {
+      window.speechSynthesis.resume();
+    }
+    window.speechSynthesis.speak(utter);
+  } catch (e) {
+    if (spkBtn) spkBtn.classList.remove('recording');
+    if (statusEl) statusEl.innerText = '음성 재생 중 오류가 발생했어요. 다시 눌러주세요!';
+    if (typeof onDone === 'function') onDone(false);
+    return;
+  }
+
+  ttsWatchdogTimer = setTimeout(() => {
+    if (seq !== ttsUtterSeq) return;
+    if (!started && (!window.speechSynthesis.speaking && !window.speechSynthesis.pending)) {
+      if (spkBtn) spkBtn.classList.remove('recording');
+      if (statusEl) {
+        statusEl.innerText = '소리가 나오지 않으면 브라우저/기기 미디어 볼륨과 한국어 TTS 설정을 확인해주세요!';
+      }
+    } else if (started && !window.speechSynthesis.speaking) {
+      if (spkBtn) spkBtn.classList.remove('recording');
+      if (statusEl) statusEl.innerText = '한 번 더 듣고 싶으면 스피커를 다시 눌러주세요!';
+    }
+  }, 3200);
+}
+
+function ttsSeqCheck(seq) {
+  return ttsUtterSeq;
 }
 
 function playTTS() {
   if (typeof isTransitionLocked !== 'undefined' && isTransitionLocked) return;
-  const q = (typeof questions !== 'undefined' && questions[currentIdx]) || (typeof quizList !== 'undefined' && quizList[currentIdx]);
+  const now = Date.now();
+  if (now - lastTtsClickTime < 300) return;
+  lastTtsClickTime = now;
+
+  const q = (typeof quizList !== 'undefined' && quizList[currentIdx]) || (typeof questions !== 'undefined' && questions[currentIdx]);
   if (!q || !q.tts) return;
 
   const spkBtn = document.getElementById('btn-speaker');
   const statusEl = document.getElementById('tts-status');
-  if (!('speechSynthesis' in window)) {
-    if (statusEl) statusEl.textContent = '이 브라우저는 음성 안내를 지원하지 않아요.';
+
+  if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+    if (statusEl) statusEl.innerText = '이 브라우저는 음성 안내(TTS)를 지원하지 않아요.';
     return;
   }
 
-  const seq = ++ttsSeq;
-  window.speechSynthesis.cancel();
+  stopTTS();
+  const seq = ttsUtterSeq;
+
   if (spkBtn) spkBtn.classList.add('recording');
-  if (statusEl) statusEl.textContent = '소리를 들려주고 있어요... 잘 들어보세요!';
+  if (statusEl) statusEl.innerText = '소리를 들려주고 있어요! 귀 기울여 들어보세요 👂';
 
-  const rawText = String(q.tts).trim();
-  const utter = new SpeechSynthesisUtterance(rawText);
-  utter.lang = 'ko-KR';
-  const v = pickKoreanVoice();
-  if (v) utter.voice = v;
-  utter.rate = rawText.length <= 2 ? 0.78 : 0.82;
-  utter.pitch = 0.98;
-  utter.volume = 1.0;
+  const wordText = String(q.tts).trim();
+  const existingVoices = window.speechSynthesis.getVoices() || [];
 
-  utter.onend = () => {
-    if (seq !== ttsSeq) return;
-    if (spkBtn) spkBtn.classList.remove('recording');
-    if (statusEl) statusEl.textContent = '한 번 더 들으려면 스피커 버튼을 눌러주세요!';
-  };
-
-  utter.onerror = (ev) => {
-    if (seq !== ttsSeq) return;
-    if (spkBtn) spkBtn.classList.remove('recording');
-    if (statusEl && (!ev || (ev.error !== 'interrupted' && ev.error !== 'canceled'))) {
-      statusEl.textContent = '스피커 버튼을 한 번 더 눌러주세요!';
-    }
-  };
+  if (!existingVoices.length) {
+    let fired = false;
+    const triggerOnce = () => {
+      if (fired || seq !== ttsUtterSeq) return;
+      fired = true;
+      speakWordOnce(wordText, seq);
+    };
+    const prevHandler = window.speechSynthesis.onvoiceschanged;
+    window.speechSynthesis.onvoiceschanged = () => {
+      if (typeof prevHandler === 'function') prevHandler();
+      triggerOnce();
+    };
+    setTimeout(triggerOnce, 180);
+    return;
+  }
 
   setTimeout(() => {
-    if (seq !== ttsSeq) return;
-    try {
-      window.speechSynthesis.speak(utter);
-    } catch (e) {
-      if (spkBtn) spkBtn.classList.remove('recording');
-    }
-  }, 40);
-}
-
-function playTTS() {
-  if (typeof isTransitionLocked !== 'undefined' && isTransitionLocked) return;
-  const q = (typeof questions !== 'undefined' && questions[currentIdx]) || (typeof quizList !== 'undefined' && quizList[currentIdx]);
-  if (!q || !q.tts) return;
-
-  const spkBtn = document.getElementById('btn-speaker');
-  const statusEl = document.getElementById('tts-status');
-  if (!('speechSynthesis' in window)) {
-    if (statusEl) statusEl.textContent = '이 브라우저는 음성 안내를 지원하지 않아요.';
-    return;
-  }
-
-  const seq = ++ttsSeq;
-  window.speechSynthesis.cancel();
-  if (spkBtn) spkBtn.classList.add('recording');
-  if (statusEl) statusEl.textContent = '소리를 들려주고 있어요... 잘 들어보세요!';
-
-  const rawText = String(q.tts).trim();
-  // 강제 0.1초 분할 없이 자연스러운 단어 호흡으로 발화하되, 쌍자음 연타('뽀뽀') 등 뭉개짐 방지용 적정 속도 적용
-  const utter = new SpeechSynthesisUtterance(rawText);
-  utter.lang = 'ko-KR';
-  const v = pickKoreanVoice();
-  if (v) utter.voice = v;
-  utter.rate = rawText.length <= 2 ? 0.78 : 0.82;
-  utter.pitch = 0.98;
-  utter.volume = 1.0;
-
-  utter.onend = () => {
-    if (seq !== ttsSeq) return;
-    if (spkBtn) spkBtn.classList.remove('recording');
-    if (statusEl) statusEl.textContent = '한 번 더 들으려면 스피커 버튼을 눌러주세요!';
-  };
-
-  utter.onerror = (ev) => {
-    if (seq !== ttsSeq) return;
-    if (spkBtn) spkBtn.classList.remove('recording');
-    if (statusEl && (!ev || (ev.error !== 'interrupted' && ev.error !== 'canceled'))) {
-      statusEl.textContent = '스피커 버튼을 한 번 더 눌러주세요!';
-    }
-  };
-
-  setTimeout(() => {
-    if (seq !== ttsSeq) return;
-    try {
-      window.speechSynthesis.speak(utter);
-    } catch (e) {
-      if (spkBtn) spkBtn.classList.remove('recording');
-    }
-  }, 40);
-}
-
-function buildPacedUtterance(text, rateVal, pitchVal) {
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'ko-KR';
-  u.rate = rateVal;
-  u.pitch = pitchVal;
-  u.volume = 1.0;
-  const v = pickKoreanVoice();
-  if (v) u.voice = v;
-  return u;
-}
-
-function playTTS() {
-  const q = questions[currentIdx];
-  if (!q || !q.tts) return;
-  const statusEl = document.getElementById('tts-status');
-  if (!('speechSynthesis' in window)) {
-    statusEl.textContent = '이 브라우저는 음성 안내를 지원하지 않아요.';
-    return;
-  }
-
-  const seq = ++ttsSeq;
-  window.speechSynthesis.cancel();
-  statusEl.textContent = '소리를 들려주고 있어요... 잘 들어보세요!';
-
-  const rawText = String(q.tts).trim();
-  const syllables = Array.from(rawText).filter(ch => ch.trim().length > 0);
-
-  const syllableGapMs = 100;
-  const baseRate = syllables.length <= 2 ? 0.72 : 0.78;
-  const basePitch = 0.96;
-
-  if (syllables.length <= 1) {
-    const u = buildPacedUtterance(rawText, baseRate, basePitch);
-    u.onend = () => {
-      if (seq === ttsSeq) statusEl.textContent = '한 번 더 들으려면 스피커 버튼을 눌러주세요!';
-    };
-    window.speechSynthesis.speak(u);
-    return;
-  }
-
-  let idx = 0;
-  function speakNextSyllable() {
-    if (seq !== ttsSeq) return;
-    if (idx >= syllables.length) {
-      statusEl.textContent = '한 번 더 들으려면 스피커 버튼을 눌러주세요!';
-      return;
-    }
-    const ch = syllables[idx];
-    const u = buildPacedUtterance(ch, baseRate, basePitch);
-    u.onend = () => {
-      if (seq !== ttsSeq) return;
-      idx += 1;
-      if (idx < syllables.length) {
-        setTimeout(speakNextSyllable, syllableGapMs);
-      } else {
-        statusEl.textContent = '한 번 더 들으려면 스피커 버튼을 눌러주세요!';
-      }
-    };
-    u.onerror = () => {
-      if (seq !== ttsSeq) return;
-      idx += 1;
-      if (idx < syllables.length) {
-        setTimeout(speakNextSyllable, syllableGapMs);
-      }
-    };
-    window.speechSynthesis.speak(u);
-  }
-
-  setTimeout(speakNextSyllable, 30);
-}
-
-if ('speechSynthesis' in window && typeof window.speechSynthesis.onvoiceschanged !== 'undefined') {
-  window.speechSynthesis.onvoiceschanged = () => { pickKoreanVoice(); };
+    if (seq !== ttsUtterSeq) return;
+    speakWordOnce(wordText, seq);
+  }, 50);
 }
 
 // 2. 읽기 (STT) - 중복 실행 방지 + interim/final 결과 안정화 + 진단 로그 수집
