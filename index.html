@@ -120,11 +120,11 @@
         <button type="button" id="chk-read" class="mode-chk-btn" onclick="toggleArea('read', event)">
           <span>읽기</span><span class="mode-chk-box">v</span>
         </button>
-        <button type="button" id="chk-write" class="mode-chk-btn" onclick="toggleArea('write', event)">
-          <span>쓰기</span><span class="mode-chk-box">v</span>
-        </button>
         <button type="button" id="chk-listen" class="mode-chk-btn" onclick="toggleArea('listen', event)">
           <span>듣기</span><span class="mode-chk-box">v</span>
+        </button>
+        <button type="button" id="chk-write" class="mode-chk-btn" onclick="toggleArea('write', event)">
+          <span>쓰기</span><span class="mode-chk-box">v</span>
         </button>
       </div>
     </div>
@@ -133,7 +133,7 @@
     <div class="stat-pill">단계별 한글 놀이 총 1,056문제! (1단계 456 · 2단계 300 · 3단계 300)</div>
     <p id="start-desc-text" class="desc">듣기, 읽기, 쓰기 30문제를 함께 풀어볼까요?<br>할 때마다 새로운 문제가 나와서 정말 재미있어요!</p>
     <button class="btn-main" onclick="startQuiz(event)">한글 공부 시작하기 🚀</button>
-    <div class="version-tag">Ver 57</div>
+    <div class="version-tag">Ver 58</div>
   </div>
 
   <!-- 문제 화면 -->
@@ -231,24 +231,6 @@ let selectedChoice = null;
 let recognizedText = '';
 let recognizedConfidence = null;
 
-function josa(word, withBatchim, noBatchim) {
-  const ch = String(word).trim().slice(-1);
-  const code = ch.codePointAt(0);
-  if (code >= 0xAC00 && code <= 0xD7A3) {
-    return ((code - 0xAC00) % 28 !== 0) ? withBatchim : noBatchim;
-  }
-  return noBatchim;
-}
-
-// 단어/짧은 표현(공백 없음)은 "~을(를) 써주세요"로, 문장(공백 포함)은 받아쓰기 문장으로 안내
-function buildWriteInstruction(text) {
-  const trimmed = String(text).trim();
-  if (/\s/.test(trimmed)) {
-    return `다음 문장을 잘 듣고 써보세요.\n${trimmed}`;
-  }
-  return `${trimmed}${josa(trimmed, '을', '를')} 써주세요`;
-}
-
 function shuffle(arr) {
   const copy = JSON.parse(JSON.stringify(arr));
   for (let i = copy.length - 1; i > 0; i--) {
@@ -308,7 +290,7 @@ function changeDifficulty(delta, ev) {
 
 updateDifficultyUI();
 
-let enabledAreas = { read: true, write: false, listen: true };
+let enabledAreas = { read: true, write: false, listen: false };
 let activeTargetCounts = { read: 10, write: 10, listen: 10 };
 
 function updateAreaCheckUI() {
@@ -338,12 +320,9 @@ function toggleArea(area, ev) {
   if (isTransitionLocked) return;
   const btn = ev && ev.currentTarget ? ev.currentTarget : null;
   if (isDuplicateTap(btn, 150)) return;
-  const activeCount = Object.values(enabledAreas).filter(Boolean).length;
-  if (enabledAreas[area] && activeCount <= 1) {
-    alert('최소 1개 영역은 선택되어 있어야 해요! 😊');
-    return;
-  }
-  enabledAreas[area] = !enabledAreas[area];
+  if (enabledAreas[area]) return;
+  enabledAreas = { read: false, write: false, listen: false };
+  enabledAreas[area] = true;
   updateAreaCheckUI();
 }
 
@@ -589,7 +568,7 @@ function renderQuestion() {
   } else if (q.type === 'write') {
     document.getElementById('q-type').innerText = '쓰기 문제';
     document.getElementById('area-write').classList.remove('hidden');
-    document.getElementById('write-target').innerText = buildWriteInstruction(q.char);
+    document.getElementById('write-target').innerText = q.char;
     document.getElementById('write-tts-status').innerText = '가운데 스피커 버튼을 눌러 문제를 들어보세요!';
   }
 }
@@ -653,6 +632,8 @@ let selectedKoVoice = null;
 let ttsUtterSeq = 0;
 let lastTtsClickTime = 0;
 let ttsWatchdogTimer = null;
+let ttsIsSpeaking = false;
+let activeTtsAudio = null;
 
 function loadBestKoreanVoice() {
   if (!window.speechSynthesis) return null;
@@ -704,9 +685,20 @@ if (window.speechSynthesis) {
 
 function stopTTS() {
   ttsUtterSeq++;
+  ttsIsSpeaking = false;
   if (ttsWatchdogTimer) {
     clearTimeout(ttsWatchdogTimer);
     ttsWatchdogTimer = null;
+  }
+  if (activeTtsAudio) {
+    try {
+      activeTtsAudio.onplay = null;
+      activeTtsAudio.onended = null;
+      activeTtsAudio.onerror = null;
+      activeTtsAudio.pause();
+      activeTtsAudio.src = '';
+    } catch (e) {}
+    activeTtsAudio = null;
   }
   ['btn-speaker', 'btn-speaker-write'].forEach(id => {
     const spkBtn = document.getElementById(id);
@@ -744,12 +736,14 @@ function speakWithGoogleTTS(text, seq, onDone, btnId, statusId) {
   const normalizedText = text.normalize ? text.normalize('NFC') : text;
   const url = 'https://translate.google.com/translate_tts?ie=UTF-8&tl=ko&client=tw-ob&q=' + encodeURIComponent(normalizedText);
   const audio = new Audio();
+  activeTtsAudio = audio;
   let settled = false;
 
   const fallbackToLocal = () => {
     if (settled) return;
     settled = true;
     clearTimeout(watchdog);
+    if (activeTtsAudio === audio) activeTtsAudio = null;
     speakWithLocalVoice(text, seq, onDone, btnId, statusId);
   };
 
@@ -765,6 +759,7 @@ function speakWithGoogleTTS(text, seq, onDone, btnId, statusId) {
     if (settled) return;
     settled = true;
     clearTimeout(watchdog);
+    if (activeTtsAudio === audio) activeTtsAudio = null;
     if (spkBtn) spkBtn.classList.remove('recording');
     if (statusEl) statusEl.innerText = '한 번 더 듣고 싶으면 스피커를 다시 눌러주세요!';
     if (typeof onDone === 'function') onDone(true);
@@ -854,11 +849,13 @@ function speakWithLocalVoice(text, seq, onDone, btnId, statusId) {
   ttsWatchdogTimer = setTimeout(() => {
     if (seq !== ttsUtterSeq) return;
     if (!started && (!window.speechSynthesis.speaking && !window.speechSynthesis.pending)) {
+      if (seq === ttsUtterSeq) ttsIsSpeaking = false;
       if (spkBtn) spkBtn.classList.remove('recording');
       if (statusEl) {
         statusEl.innerText = '소리가 나오지 않으면 브라우저/기기 미디어 볼륨과 한국어 TTS 설정을 확인해주세요!';
       }
     } else if (started && !window.speechSynthesis.speaking) {
+      if (seq === ttsUtterSeq) ttsIsSpeaking = false;
       if (spkBtn) spkBtn.classList.remove('recording');
       if (statusEl) statusEl.innerText = '한 번 더 듣고 싶으면 스피커를 다시 눌러주세요!';
     }
@@ -871,6 +868,7 @@ function ttsSeqCheck(seq) {
 
 function speakQuestionText(wordText, btnId, statusId, idleStatusText) {
   if (typeof isTransitionLocked !== 'undefined' && isTransitionLocked) return;
+  if (ttsIsSpeaking) return;
   const now = Date.now();
   if (now - lastTtsClickTime < 300) return;
   lastTtsClickTime = now;
@@ -884,7 +882,11 @@ function speakQuestionText(wordText, btnId, statusId, idleStatusText) {
   }
 
   stopTTS();
+  ttsIsSpeaking = true;
   const seq = ttsUtterSeq;
+  const onFinish = () => {
+    if (seq === ttsUtterSeq) ttsIsSpeaking = false;
+  };
 
   if (spkBtn) spkBtn.classList.add('recording');
   if (statusEl) statusEl.innerText = '소리를 들려주고 있어요! 귀 기울여 들어보세요 👂';
@@ -896,7 +898,7 @@ function speakQuestionText(wordText, btnId, statusId, idleStatusText) {
     const triggerOnce = () => {
       if (fired || seq !== ttsUtterSeq) return;
       fired = true;
-      speakWordOnce(wordText, seq, null, btnId, statusId);
+      speakWordOnce(wordText, seq, onFinish, btnId, statusId);
     };
     const prevHandler = window.speechSynthesis.onvoiceschanged;
     window.speechSynthesis.onvoiceschanged = () => {
@@ -909,7 +911,7 @@ function speakQuestionText(wordText, btnId, statusId, idleStatusText) {
 
   setTimeout(() => {
     if (seq !== ttsUtterSeq) return;
-    speakWordOnce(wordText, seq, null, btnId, statusId);
+    speakWordOnce(wordText, seq, onFinish, btnId, statusId);
   }, 50);
 }
 
@@ -922,8 +924,7 @@ function playTTS() {
 function playWriteTTS() {
   const q = quizList[currentIdx];
   if (!q || q.type !== 'write' || !q.char) return;
-  const instruction = buildWriteInstruction(q.char).replace(/\n/g, ' ');
-  speakQuestionText(instruction, 'btn-speaker-write', 'write-tts-status');
+  speakQuestionText(String(q.char).trim(), 'btn-speaker-write', 'write-tts-status');
 }
 
 // 2. 읽기 (STT) - 중복 실행 방지 + interim/final 결과 안정화 + 진단 로그 수집
