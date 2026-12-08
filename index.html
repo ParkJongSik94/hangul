@@ -133,7 +133,7 @@
     <div class="stat-pill">단계별 한글 놀이 총 1,056문제! (1단계 456 · 2단계 300 · 3단계 300)</div>
     <p id="start-desc-text" class="desc">듣기, 읽기, 쓰기 30문제를 함께 풀어볼까요?<br>할 때마다 새로운 문제가 나와서 정말 재미있어요!</p>
     <button class="btn-main" onclick="startQuiz(event)">한글 공부 시작하기 🚀</button>
-    <div class="version-tag">Ver 58</div>
+    <div class="version-tag">Ver 59</div>
   </div>
 
   <!-- 문제 화면 -->
@@ -290,7 +290,7 @@ function changeDifficulty(delta, ev) {
 
 updateDifficultyUI();
 
-let enabledAreas = { read: true, write: false, listen: false };
+let enabledAreas = { read: true, write: false, listen: true };
 let activeTargetCounts = { read: 10, write: 10, listen: 10 };
 
 function updateAreaCheckUI() {
@@ -320,9 +320,25 @@ function toggleArea(area, ev) {
   if (isTransitionLocked) return;
   const btn = ev && ev.currentTarget ? ev.currentTarget : null;
   if (isDuplicateTap(btn, 150)) return;
-  if (enabledAreas[area]) return;
-  enabledAreas = { read: false, write: false, listen: false };
-  enabledAreas[area] = true;
+
+  if (area === 'write') {
+    if (enabledAreas.write) return;
+    enabledAreas = { read: false, listen: false, write: true };
+    updateAreaCheckUI();
+    return;
+  }
+
+  if (enabledAreas.write) {
+    enabledAreas = { read: false, listen: false, write: false };
+    enabledAreas[area] = true;
+  } else {
+    const otherKey = area === 'read' ? 'listen' : 'read';
+    if (enabledAreas[area] && !enabledAreas[otherKey]) {
+      alert('최소 1개 영역은 선택되어 있어야 해요! 😊');
+      return;
+    }
+    enabledAreas[area] = !enabledAreas[area];
+  }
   updateAreaCheckUI();
 }
 
