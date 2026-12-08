@@ -136,7 +136,7 @@
     <div class="stat-pill">단계별 한글 놀이 총 1,056문제! (1단계 456 · 2단계 300 · 3단계 300)</div>
     <p id="start-desc-text" class="desc">듣기, 읽기, 쓰기 30문제를 함께 풀어볼까요?<br>할 때마다 새로운 문제가 나와서 정말 재미있어요!</p>
     <button class="btn-main" onclick="startQuiz(event)">한글 공부 시작하기 🚀</button>
-    <div class="version-tag">Ver 42</div>
+    <div class="version-tag">Ver 53</div>
   </div>
 
   <!-- 문제 화면 -->
@@ -1085,7 +1085,136 @@ function buildCheckpoints(strokes, boxes, stepPx) {
   return pts;
 }
 
-function buildMaskCheckpoints(bx, by, bw, bh, boxIdx, gridStep, hitR, safeR) {
+const VOWEL_CATEGORY = ['vertical', 'vertical', 'vertical', 'vertical', 'vertical', 'vertical', 'vertical', 'vertical', 'horizontal', 'complex', 'complex', 'complex', 'horizontal', 'horizontal', 'complex', 'complex', 'complex', 'horizontal', 'horizontal', 'complex', 'vertical'];
+
+function decomposeHangul(ch) {
+  const code = ch.codePointAt(0);
+  if (code < 0xAC00 || code > 0xD7A3) return null;
+  const sIndex = code - 0xAC00;
+  const lIndex = Math.floor(sIndex / (21 * 28));
+  const vIndex = Math.floor((sIndex % (21 * 28)) / 28);
+  const tIndex = sIndex % 28;
+  return { lIndex, vIndex, tIndex, category: VOWEL_CATEGORY[vIndex] };
+}
+
+function classifyJamoRegion(fx, fy, decomp) {
+  const hasTrail = decomp.tIndex > 0;
+  const topH = hasTrail ? 0.64 : 1.0;
+  if (hasTrail && fy >= topH) return 'trail';
+  const ny = fy / topH;
+  if (decomp.category === 'vertical') return fx < 0.5 ? 'lead' : 'vowel';
+  if (decomp.category === 'horizontal') return ny < 0.5 ? 'lead' : 'vowel';
+  return (fx < 0.48 && ny < 0.56) ? 'lead' : 'vowel';
+}
+
+const TICK_RADIUS = { vertical: 4, horizontal: 2 };
+const TICK_BASE_INDEX = { vertical: 20, horizontal: 18 };
+const TICK_MAX_POINTS = 20;
+// 거센소리(ㅋㅌㅍㅊ)는 예사소리(ㄱㄷㅂㅈ)에 획 하나 추가된 형태 — 초성 쪽 치환 오류(초→조 등) 전용
+const CONSONANT_TICK_BASE = { 15: 0, 16: 3, 17: 7, 14: 12 };
+const CONSONANT_TICK_RADIUS = 3;
+// 복합모음(ㅘㅙㅚㅝㅞㅟㅢ)은 단모음 + 추가 모음 결합 — 추가된 부분이 삐침보다 커서 별도 상한 없이 체크
+const COMPLEX_VOWEL_BASE = { 9: 8, 10: 8, 11: 8, 14: 13, 15: 13, 16: 13, 19: 18 };
+const COMPLEX_VOWEL_RADIUS = 3;
+// 된소리(ㄲㄸㅃㅆㅉ)는 예사소리를 겹쳐 쓴 형태 — 추가된 부분이 삐침보다 커서 별도 상한 없이 체크
+const DOUBLED_CONSONANT_BASE = { 1: 0, 4: 3, 8: 7, 10: 9, 13: 12 };
+const DOUBLED_CONSONANT_RADIUS = 4;
+// 받침(종성) 쪽 거센소리/된소리 치환 오류(각↔갘, 갑↔갚 등) 전용
+const TRAIL_TICK_BASE = { 24: 1, 26: 17, 2: 1, 20: 19, 25: 7 };
+const TRAIL_TICK_RADIUS = 3;
+
+function composeHangul(lIndex, vIndex, tIndex) {
+  return String.fromCodePoint(0xAC00 + (lIndex * 21 + vIndex) * 28 + tIndex);
+}
+
+function renderGlyphAlphaMask(ch, bw, bh) {
+  const off = document.createElement('canvas');
+  off.width = bw;
+  off.height = bh;
+  const octx = off.getContext('2d');
+  const fontStack = "'Malgun Gothic', '맑은 고딕', 'Apple SD Gothic Neo', sans-serif";
+  let fontSize = bh * 0.84;
+  octx.font = `700 ${fontSize}px ${fontStack}`;
+  const maxW = bw * 0.9;
+  const measured = octx.measureText(ch).width;
+  if (measured > maxW) {
+    fontSize *= maxW / measured;
+    octx.font = `700 ${fontSize}px ${fontStack}`;
+  }
+  octx.fillStyle = '#000';
+  octx.textAlign = 'center';
+  octx.textBaseline = 'middle';
+  octx.fillText(ch, bw / 2, bh / 2 + fontSize * 0.04);
+  return octx.getImageData(0, 0, bw, bh);
+}
+
+// 같은 자리(초/중/종성 위치)에 다른 모음을 넣었을 때와 비교해, 이 글자만 가지는 "삐침" 부분을 역추적.
+// 모음 전체 영역이 아니라 이 작은 차이 부분만 따로 요구해서 바지/비지, 강물/강믈 같은 치환 오류를 잡음.
+function buildTickChecker(decomp, bw, bh) {
+  if (!decomp || decomp.category === 'complex') return null;
+  const baseVIndex = TICK_BASE_INDEX[decomp.category];
+  if (decomp.vIndex === baseVIndex) return null;
+  const radius = TICK_RADIUS[decomp.category];
+  const baseCh = composeHangul(decomp.lIndex, baseVIndex, decomp.tIndex);
+  return buildDiffChecker(baseCh, radius, bw, bh);
+}
+
+// 대상 글자와 "기준(base)" 글자를 비교해, 대상에만 있는 잉크 영역(픽셀)을 역추적하는 공용 함수
+function buildDiffChecker(baseCh, radius, bw, bh) {
+  const baseImgData = renderGlyphAlphaMask(baseCh, bw, bh);
+  const baseData = baseImgData.data;
+  const bw2 = baseImgData.width;
+  const bh2 = baseImgData.height;
+  return function isDiffPixel(x, y) {
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= bw2 || ny >= bh2) continue;
+        if (baseData[(ny * bw2 + nx) * 4 + 3] > 90) return false;
+      }
+    }
+    return true;
+  };
+}
+
+// 예사소리/거센소리 치환 오류(초→조, 카→가 등) 전용 — 초성 쪽 획 하나 차이 역추적
+function buildConsonantTickChecker(decomp, bw, bh) {
+  if (!decomp) return null;
+  const baseLIndex = CONSONANT_TICK_BASE[decomp.lIndex];
+  if (baseLIndex === undefined) return null;
+  const baseCh = composeHangul(baseLIndex, decomp.vIndex, decomp.tIndex);
+  return buildDiffChecker(baseCh, CONSONANT_TICK_RADIUS, bw, bh);
+}
+
+// 복합모음(ㅘㅙㅚㅝㅞㅟㅢ) 전용 — 단모음에서 추가된 부분만 추출
+function buildComplexVowelChecker(decomp, bw, bh) {
+  if (!decomp) return null;
+  const baseVIndex = COMPLEX_VOWEL_BASE[decomp.vIndex];
+  if (baseVIndex === undefined) return null;
+  const baseCh = composeHangul(decomp.lIndex, baseVIndex, decomp.tIndex);
+  return buildDiffChecker(baseCh, COMPLEX_VOWEL_RADIUS, bw, bh);
+}
+
+// 된소리(ㄲㄸㅃㅆㅉ) 전용 — 예사소리에서 겹쳐진 부분만 추출
+function buildDoubledConsonantChecker(decomp, bw, bh) {
+  if (!decomp) return null;
+  const baseLIndex = DOUBLED_CONSONANT_BASE[decomp.lIndex];
+  if (baseLIndex === undefined) return null;
+  const baseCh = composeHangul(baseLIndex, decomp.vIndex, decomp.tIndex);
+  return buildDiffChecker(baseCh, DOUBLED_CONSONANT_RADIUS, bw, bh);
+}
+
+// 받침(종성) 쪽 거센소리/된소리 치환 오류 전용
+function buildTrailTickChecker(decomp, bw, bh) {
+  if (!decomp || decomp.tIndex === 0) return null;
+  const baseTIndex = TRAIL_TICK_BASE[decomp.tIndex];
+  if (baseTIndex === undefined) return null;
+  const baseCh = composeHangul(decomp.lIndex, decomp.vIndex, baseTIndex);
+  return buildDiffChecker(baseCh, TRAIL_TICK_RADIUS, bw, bh);
+}
+
+function buildMaskCheckpoints(bx, by, bw, bh, boxIdx, gridStep, hitR, safeR, ch) {
   const pts = [];
   let imgData;
   try {
@@ -1096,20 +1225,56 @@ function buildMaskCheckpoints(bx, by, bw, bh, boxIdx, gridStep, hitR, safeR) {
   const data = imgData.data;
   const w = imgData.width;
   const h = imgData.height;
-  for (let y = 0; y < h; y += gridStep) {
-    for (let x = 0; x < w; x += gridStep) {
+  const edgeMargin = 5; // 점선 테두리(strokeRect) 픽셀이 글자 잉크로 오인되는 것을 방지
+  const decomp = ch ? decomposeHangul(ch) : null;
+  const isTickPixel = decomp ? buildTickChecker(decomp, w, h) : null;
+  const isConsonantTickPixel = decomp ? buildConsonantTickChecker(decomp, w, h) : null;
+  const isComplexVowelPixel = decomp ? buildComplexVowelChecker(decomp, w, h) : null;
+  const isDoubledConsonantPixel = decomp ? buildDoubledConsonantChecker(decomp, w, h) : null;
+  const isTrailTickPixel = decomp ? buildTrailTickChecker(decomp, w, h) : null;
+  const tickPts = [];
+  const ctickPts = [];
+  const vowel2Pts = [];
+  const lead2Pts = [];
+  const trail2Pts = [];
+  for (let y = edgeMargin; y < h - edgeMargin; y += gridStep) {
+    for (let x = edgeMargin; x < w - edgeMargin; x += gridStep) {
       const alpha = data[(y * w + x) * 4 + 3];
       if (alpha > 40) {
-        pts.push({
+        const pt = {
           x: bx + x,
           y: by + y,
           charIdx: boxIdx,
           strokeIdx: 'syl' + boxIdx,
           hitR: hitR,
           safeR: safeR
-        });
+        };
+        if (decomp) pt.jamoRegion = classifyJamoRegion(x / w, y / h, decomp);
+        if (isTickPixel && isTickPixel(x, y)) tickPts.push(pt);
+        if (isConsonantTickPixel && isConsonantTickPixel(x, y)) ctickPts.push(pt);
+        if (isComplexVowelPixel && isComplexVowelPixel(x, y)) vowel2Pts.push(pt);
+        if (isDoubledConsonantPixel && isDoubledConsonantPixel(x, y)) lead2Pts.push(pt);
+        if (isTrailTickPixel && isTrailTickPixel(x, y)) trail2Pts.push(pt);
+        pts.push(pt);
       }
     }
+  }
+  // 아주 작은 삐침(모음/자음 획 하나) 차이는 노이즈 가능성 있어 상한선 적용
+  // 복합모음/된소리는 추가되는 부분 자체가 커서(진짜 차이) 상한 없이 그대로 반영
+  if (tickPts.length > 0 && tickPts.length <= TICK_MAX_POINTS) {
+    tickPts.forEach(p => { p.jamoRegion = 'tick'; });
+  }
+  if (ctickPts.length > 0 && ctickPts.length <= TICK_MAX_POINTS) {
+    ctickPts.forEach(p => { p.jamoRegion = 'ctick'; });
+  }
+  if (vowel2Pts.length > 0) {
+    vowel2Pts.forEach(p => { p.jamoRegion = 'vowel2'; });
+  }
+  if (lead2Pts.length > 0) {
+    lead2Pts.forEach(p => { p.jamoRegion = 'lead2'; });
+  }
+  if (trail2Pts.length > 0) {
+    trail2Pts.forEach(p => { p.jamoRegion = 'trail2'; });
   }
   return pts;
 }
@@ -1163,7 +1328,7 @@ function initCanvas(q) {
       ctx.textBaseline = 'middle';
       ctx.fillText(ch, bx + bw / 2, by + bh / 2 + fontSize * 0.04);
       // 보이는 글자와 동일한 렌더 픽셀에서 채점 좌표를 뽑아, 가이드=채점 기준이 항상 일치하게 함
-      const maskPts = buildMaskCheckpoints(bx, by, bw, bh, boxIdx, 6, 12, 16);
+      const maskPts = buildMaskCheckpoints(bx, by, bw, bh, boxIdx, 4, 10, 14, ch);
       currentCheckpoints = currentCheckpoints.concat(maskPts);
     } else {
       ctx.strokeStyle = '#c7ccd3';
@@ -1225,7 +1390,7 @@ function handleDrawStart(e) {
   const pos = getPos(e);
   lastDrawPos = pos;
   ctx.strokeStyle = '#10b981';
-  ctx.lineWidth = len === 1 ? 14 : (len === 2 ? 11 : (len === 3 ? 8 : 6));
+  ctx.lineWidth = len === 1 ? 10 : (len === 2 ? 8 : (len === 3 ? 6 : 4.5));
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.setLineDash([]);
@@ -1326,13 +1491,25 @@ function checkAnswer(ev) {
     const strokeTotal = {};
     const strokeHit = {};
     const strokeCharMap = {};
+    const jamoTotal = {};
+    const jamoHit = {};
+    const jamoCharMap = {};
     currentCheckpoints.forEach((cp, idx) => {
       charTotal[cp.charIdx] = (charTotal[cp.charIdx] || 0) + 1;
       strokeTotal[cp.strokeIdx] = (strokeTotal[cp.strokeIdx] || 0) + 1;
       strokeCharMap[cp.strokeIdx] = cp.charIdx;
+      if (cp.jamoRegion) {
+        const jKey = cp.charIdx + '_' + cp.jamoRegion;
+        jamoTotal[jKey] = (jamoTotal[jKey] || 0) + 1;
+        jamoCharMap[jKey] = cp.charIdx;
+      }
       if (hitCheckpoints.has(idx)) {
         charHit[cp.charIdx] = (charHit[cp.charIdx] || 0) + 1;
         strokeHit[cp.strokeIdx] = (strokeHit[cp.strokeIdx] || 0) + 1;
+        if (cp.jamoRegion) {
+          const jKey = cp.charIdx + '_' + cp.jamoRegion;
+          jamoHit[jKey] = (jamoHit[jKey] || 0) + 1;
+        }
       }
     });
 
@@ -1352,11 +1529,26 @@ function checkAnswer(ev) {
     }
     const isNoStrokeSkipped = (skippedStrokeCharIdx === -1) || overallCoverage >= 0.75;
 
+    // 모음/받침을 다른 모양으로 바꿔 쓴 경우(예: 사→시, 물→믈) 방지용 — 자모 구조 기준 영역 체크, 75% 예외 미적용
+    // '_tick'은 같은 자리에 다른 모음을 넣었을 때와 비교해 추출한, 이 글자만의 삐침 부분(획 하나 차이 전용)
+    let emptyJamoCharIdx = -1;
+    Object.keys(jamoTotal).forEach(jKey => {
+      const isTick = jKey.endsWith('_tick') || jKey.endsWith('_ctick');
+      const isTracked = isTick || jKey.endsWith('_vowel') || jKey.endsWith('_trail') || jKey.endsWith('_vowel2') || jKey.endsWith('_lead2') || jKey.endsWith('_trail2');
+      if (!isTracked) return;
+      if (jamoTotal[jKey] < (isTick ? 1 : 3)) return;
+      const ratio = (jamoHit[jKey] || 0) / jamoTotal[jKey];
+      if (ratio < 0.08 && emptyJamoCharIdx === -1) {
+        emptyJamoCharIdx = jamoCharMap[jKey];
+      }
+    });
+    const isNoJamoSkipped = (emptyJamoCharIdx === -1);
+
     const avgCoverage = Math.round(overallCoverage * 100);
     const outsidePct = totalDrawnLength > 0 ? Math.round(outsideRatio * 100) : 0;
     writeMetrics.push({ coverage: avgCoverage, outside: outsidePct });
 
-    isCorrect = (isAccurate && isClean && isNoStrokeSkipped);
+    isCorrect = (isAccurate && isClean && isNoStrokeSkipped && isNoJamoSkipped);
 
     if (!isCorrect) {
       let customReason = q.reason;
@@ -1366,6 +1558,9 @@ function checkAnswer(ev) {
       } else if (!isNoStrokeSkipped) {
         const wrongChar = q.char[skippedStrokeCharIdx] || '';
         customReason = `"${wrongChar}" 글자에서 빠진 획이 있어요! 점선을 하나도 빼지 말고 따라 써볼까요?` + debugTag;
+      } else if (!isNoJamoSkipped) {
+        const wrongChar = q.char[emptyJamoCharIdx] || '';
+        customReason = `"${wrongChar}" 글자의 모음(또는 받침) 부분을 다시 한번 확인해볼까요?` + debugTag;
       } else if (!isAccurate) {
         let weakestCharIdx = 0;
         let weakestRatio = 1;
@@ -1397,7 +1592,7 @@ function showFeedback(isCorrect, reason) {
   fb.classList.remove('hidden');
   const curQForReview = quizList[currentIdx];
   if (reviewBtn) {
-    if (!isCorrect && curQForReview && curQForReview.type === 'write') {
+    if (curQForReview && curQForReview.type === 'write') {
       reviewBtn.classList.remove('hidden');
     } else {
       reviewBtn.classList.add('hidden');
