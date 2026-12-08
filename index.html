@@ -133,7 +133,7 @@
     <div class="stat-pill">단계별 한글 놀이 총 1,056문제! (1단계 456 · 2단계 300 · 3단계 300)</div>
     <p id="start-desc-text" class="desc">듣기, 읽기, 쓰기 30문제를 함께 풀어볼까요?<br>할 때마다 새로운 문제가 나와서 정말 재미있어요!</p>
     <button class="btn-main" onclick="startQuiz(event)">한글 공부 시작하기 🚀</button>
-    <div class="version-tag">Ver 56</div>
+    <div class="version-tag">Ver 57</div>
   </div>
 
   <!-- 문제 화면 -->
@@ -308,7 +308,7 @@ function changeDifficulty(delta, ev) {
 
 updateDifficultyUI();
 
-let enabledAreas = { read: true, write: true, listen: true };
+let enabledAreas = { read: true, write: false, listen: true };
 let activeTargetCounts = { read: 10, write: 10, listen: 10 };
 
 function updateAreaCheckUI() {
